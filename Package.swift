@@ -10,6 +10,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "HasshaCore", dependencies: [.product(name: "UtusiCore", package: "utusi")]),
+        .executableTarget(name: "Hassha", dependencies: ["HasshaCore", .product(name: "UtusiCore", package: "utusi")],
+                          swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "HasshaCoreTests", dependencies: ["HasshaCore", .product(name: "UtusiCore", package: "utusi")]),
     ]
 )
