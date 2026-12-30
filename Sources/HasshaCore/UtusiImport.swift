@@ -28,6 +28,9 @@ public struct UtusiImport {
         public let isProtected: Bool
         /// utusi の「記録しないアプリ」の Bundle ID
         public let excludedApps: [String]
+        /// 画像のファイルがないなど、中身を開けない履歴の数。utusi でも開けないので、取り込みは続ける。
+        /// 保護されている時は調べられないので nil
+        public let unreadableHistoryCount: Int?
     }
 
     private static let sourceDatabase = "utusi.sqlite3"
@@ -36,6 +39,8 @@ public struct UtusiImport {
     private let destination: URL
     private let settings: UserDefaults?
     private let isUtusiRunning: () -> Bool
+    /// テスト用: 画像を移した後、データベースを移す直前に呼ぶ
+    var willCommit: () throws -> Void = {}
 
     /// - Parameter destination: hassha のデータのフォルダ
     public init(destination: URL) {
@@ -94,26 +99,35 @@ public struct UtusiImport {
         }
         guard try !isUtusiRunning() && modified() == before else { throw ImportError.sourceChanged }
 
-        let isProtected = try check(work)
+        let (isProtected, unreadable) = try check(work)
 
-        // 画像を先に移し、データベースを最後に移す。途中で止まっても、取り込み先は空のまま
+        // 画像を先に移し、データベースを最後に移す。途中で強制終了しても、取り込み先に履歴はないままで、やり直せる
         let clipboard = destination.appendingPathComponent("clipboard", isDirectory: true)
-        try? fm.removeItem(at: clipboard)
-        try fm.moveItem(at: work.appendingPathComponent("clipboard"), to: clipboard)
-        try? fm.removeItem(atPath: destinationFile.path + "-journal")
-        guard rename(work.appendingPathComponent(Self.sourceDatabase).path, destinationFile.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        let previous = work.appendingPathComponent("previous-clipboard", isDirectory: true)
+        let hadClipboard = fm.fileExists(atPath: clipboard.path)
+        if hadClipboard { try fm.moveItem(at: clipboard, to: previous) }
+        do {
+            try fm.moveItem(at: work.appendingPathComponent("clipboard"), to: clipboard)
+            try willCommit()
+            try? fm.removeItem(atPath: destinationFile.path + "-journal")
+            guard rename(work.appendingPathComponent(Self.sourceDatabase).path, destinationFile.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            try? fm.removeItem(at: clipboard)
+            if hadClipboard { try? fm.moveItem(at: previous, to: clipboard) }
+            throw error
         }
-        return Result(isProtected: isProtected, excludedApps: settings?.stringArray(forKey: "excludedApps") ?? [])
+        return Result(isProtected: isProtected, excludedApps: settings?.stringArray(forKey: "excludedApps") ?? [],
+                      unreadableHistoryCount: unreadable)
     }
 
     /// 複製を開けるか確かめる。保護されている時、中身はパスワードを入力するまで読めない
-    private func check(_ folder: URL) throws -> Bool {
+    private func check(_ folder: URL) throws -> (isProtected: Bool, unreadable: Int?) {
         let store = try Store(directory: folder, databaseName: Self.sourceDatabase)
-        guard store.protection == .off else { return true }
+        guard store.protection == .off else { return (true, nil) }
         _ = try store.snippets()
-        _ = try store.history()
-        return false
+        return (false, try store.history().filter { (try? store.content(ofHistory: $0.id)) == nil }.count)
     }
 
     private func modified() throws -> Date? {

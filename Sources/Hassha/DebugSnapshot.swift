@@ -1,9 +1,11 @@
 #if DEBUG
 import AppKit
 import HasshaCore
+import SwiftUI
+import UtusiCore
 
 /// 開発用: `Hassha --snapshot <フォルダ>` で、見本のデータを入れた各画面を PNG にし、キー操作の流れを確かめる。
-/// 実際の保存先には触らず、アプリとコマンドも起動しない
+/// 実際の保存先には触らず、アプリとコマンドの起動もペーストもしない
 enum DebugSnapshot {
     static func run(to directory: URL) throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-snapshot-\(UUID().uuidString)")
@@ -12,8 +14,13 @@ enum DebugSnapshot {
         let store = try LauncherStore(directory: temp)
         let apps = AppCatalog().apps()
         var opened: [String] = [], ran: [String] = []
-        let controller = PanelController(store: store, catalog: AppCatalog(folders: []),
-                                         openApp: { opened.append($0.fileName) }, runCommand: { ran.append($0.title) })
+        let snippets = try Store(directory: temp, databaseName: UtusiImport.snippetsDatabase)
+        let monitor = ClipboardMonitor(store: snippets, isPaused: { true }, excludedApps: { [] })
+        func makeController(_ snippets: Store) -> PanelController {
+            PanelController(store: store, snippets: snippets, monitor: monitor, catalog: AppCatalog(folders: []),
+                            openApp: { opened.append($0.fileName) }, runCommand: { ran.append($0.title) }, onPaste: { _ in })
+        }
+        let controller = makeController(snippets)
         // 空の一覧で調べ終わるのを待ってから、見本を入れる
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         controller.show(apps: apps + [InstalledApp(url: URL(fileURLWithPath: "/Applications/Utilities/Safari.app"), name: "Safari")])
@@ -41,14 +48,17 @@ enum DebugSnapshot {
             print(ok ? "ok   \(what)" : "FAIL \(what)")
             if !ok { exit(1) }
         }
-        var titles: [String] { controller.items.map(\.title) }
+        var titles: [String] { controller.rows.map {
+            switch $0 {
+            case .launch(let item): item.title
+            case .snippet(let snippet): snippet.name
+            case .history(let item): if case .text(let preview) = item.kind { preview } else { "画像" }
+            }
+        } }
 
         controller.show(.home)
         try save(content, "home")
         check(titles.count == 5 && titles.first == "Search Snippets", "開いた直後は5項目だけを出す")
-        enter()
-        check(controller.screen == .home && controller.message != nil, "まだない機能は、開発中と知らせる")
-
         type("create com")
         enter()
         check(controller.screen == .editor, "絞り込んで Enter で登録画面を開く")
@@ -118,8 +128,95 @@ enum DebugSnapshot {
         down()
         down()
         enter()
-        check(controller.message != nil, "↓ で項目を選ぶ")
+        check(controller.screen == .snippets || controller.screen == .history || controller.screen == .searchApps, "↓ で項目を選ぶ")
+
+        // スニペット
+        controller.show(.home)
+        type("create sn")
+        enter()
+        check(controller.screen == .editor, "スニペットの登録画面を開く")
+        commandEnter()
+        check(controller.message == "名前を入力してください", "スニペットの名前は必須")
+        type("挨拶")
+        enter()
+        type("こんにちは。")
+        enter()
+        type("\"引用符\" -- そのまま")
+        try save(content, "snippet-editor")
+        commandEnter()
+        check(try snippets.snippets().map(\.body) == ["こんにちは。\n\"引用符\" -- そのまま"], "スニペットを保存する")
+        check(titles.first == "Create Snippet", "登録も、使った順に数える")
+        let used = try snippets.addSnippet(name: "んん 最近使ったもの", body: "git commit --amend --no-edit")
+        try snippets.markSnippetUsed(id: used)
+        type("search sn")
+        enter()
+        check(controller.screen == .snippets && titles == ["んん 最近使ったもの", "挨拶"], "スニペットを最近使った順に並べる")
+        try save(content, "snippets")
+        type("引用符")
+        check(titles == ["挨拶"], "本文でも検索できる")
+        key(14, "e", .command)
+        type("挨拶2")
+        commandEnter()
+        check(try controller.screen == .snippets && snippets.snippets(matching: "挨拶2").count == 1, "⌘E でスニペットを編集する")
+        commandDelete()
+        check(try controller.confirmation != nil && snippets.snippets().count == 2, "スニペットの削除も確認する")
+        enter()
+        check(try snippets.snippets().map(\.name) == ["挨拶2"], "確認の Enter でスニペットを削除する")
+
+        // 履歴
+        let image = NSImage(size: NSSize(width: 320, height: 120), flipped: false) { r in
+            NSGradient(starting: .systemTeal, ending: .systemPink)!.draw(in: r, angle: 20)
+            return true
+        }
+        controller.show(.history)
+        try save(content, "history-empty")
+        check(titles.isEmpty, "履歴がない時")
+        _ = try snippets.addText(TextClip(plain: "1行目\n  2行目"))
+        _ = try snippets.addImage(image.tiffRepresentation!)
+        _ = try snippets.addText(TextClip(plain: "https://example.com/"))
+        controller.show(.history)
+        try save(content, "history")
+        check(titles == ["https://example.com/", "画像", "1行目\n  2行目"], "履歴を新しい順に並べる")
+        down()
+        key(1, "s", .command)
+        check(controller.screen == .history && controller.message != nil, "画像はスニペットに登録できない")
+        type("行目")
+        key(1, "s", .command)
+        check(controller.screen == .editor, "⌘S で履歴からスニペットの登録に進む")
+        esc()
+        check(controller.screen == .history, "変更がなければ、確認なしで履歴に戻る")
+        commandDelete()
+        check(try snippets.history().count == 2, "⌘⌫ で履歴を1件削除する")
         controller.close()
+
+        // ロック中
+        try snippets.protect(password: "correct horse battery")
+        let locked = try Store(directory: temp, databaseName: UtusiImport.snippetsDatabase)
+        let lockedController = makeController(locked)
+        var asked: [HomeItem] = []
+        // 最前面のアプリとは違うものを呼び出し元にして、引き継がれるかを見る
+        let caller = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first!
+        var handedOver: [NSRunningApplication?] = []
+        lockedController.onLocked = { asked.append($0); handedOver.append($1) }
+        for (screen, item) in [("search sn", HomeItem.searchSnippets), ("clip", .clipboardHistory), ("create sn", .createSnippet)] {
+            lockedController.begin(caller: caller)
+            (lockedController.panel.firstResponder as! NSTextView).insertText(screen, replacementRange: NSRange(location: NSNotFound, length: 0))
+            lockedController.panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                              windowNumber: lockedController.panel.windowNumber, context: nil, characters: "\r",
+                                                              charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+            check(asked.last == item && lockedController.screen == .home, "ロック中に \(item.title) を選ぶと、パスワードを求める")
+        }
+        check(handedOver.count == 3 && handedOver.allSatisfy { $0 == caller }, "ロックの解除に、最初の呼び出し元を引き継ぐ")
+        controller.begin(caller: handedOver[0])
+        check(controller.caller == caller, "解除後のペースト先は、最初の呼び出し元のまま")
+        controller.close()
+        lockedController.show(.searchApps)
+        check(lockedController.rows.count == 1, "ロック中もコマンドを使える")
+        lockedController.close()
+        let host = NSHostingView(rootView: UnlockView(protection: Protection(store: locked), onUnlock: {}, onLater: {}))
+        let unlockWindow = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
+        unlockWindow.contentView = host
+        try save(host, "unlock")
 
         let toast = Toast()
         toast.prepare(Launcher.message("Open report", .exitCode(127)))

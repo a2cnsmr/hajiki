@@ -46,19 +46,3 @@ final class HotKeyCenter {
         actions[id] = nil
     }
 }
-
-/// 最初の画面の間だけ英数入力にする
-final class InputSourceSwitcher {
-    private var saved: TISInputSource?
-
-    func useASCII() {
-        guard saved == nil, let ascii = TISCopyCurrentASCIICapableKeyboardInputSource()?.takeRetainedValue() else { return }
-        saved = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
-        TISSelectInputSource(ascii)
-    }
-
-    func restore() {
-        if let saved { TISSelectInputSource(saved) }
-        saved = nil
-    }
-}

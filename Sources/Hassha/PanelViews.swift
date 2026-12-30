@@ -37,6 +37,8 @@ struct PanelRow {
         case symbol(String)
         /// アプリのアイコン。一覧に出す時に読み込む
         case app(URL)
+        /// 画像の縮小版。一覧に出す時に読み込む
+        case image(() -> Data?)
     }
     let icon: Icon
     let title: String
@@ -118,14 +120,19 @@ final class RowView: NSTableCellView {
         case .app(let url):
             icon.imageScaling = .scaleProportionallyUpOrDown
             icon.image = NSWorkspace.shared.icon(forFile: url.path)
+        case .image(let load):
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.image = load().flatMap(NSImage.init(data:))
         }
     }
 }
 
-/// コマンドの登録・編集欄
-final class CommandEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
+/// コマンドとスニペットの登録・編集欄
+final class ItemEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
+    enum Kind { case command, snippet }
+
     /// SPEC 4.3 の注意書き
-    static let notes = """
+    private static let commandNotes = """
         ・暗号化せずに保存します。パスワードや API キーは書かないでください
         ・hassha に許可した権限（アクセシビリティなど）は、コマンドにも及ぶことがあります
         ・時間の制限はなく、hassha を終了しても動き続けます
@@ -134,31 +141,30 @@ final class CommandEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     var onCancel: () -> Void = {}
     var onChange: () -> Void = {}
     let title = NSTextField()
-    let commandLine: NSTextView
+    /// コマンドライン、またはスニペットの本文
+    let body: NSTextView
+    private let label = NSTextField(labelWithString: "")
+    private let notes = NSTextField(wrappingLabelWithString: "")
     private let scroll: NSScrollView
 
     init() {
         scroll = NSTextView.scrollableTextView()
-        commandLine = scroll.documentView as! NSTextView
+        body = scroll.documentView as! NSTextView
         super.init(frame: .zero)
-        title.placeholderString = "タイトル"
         title.font = .systemFont(ofSize: 18)
         title.delegate = self
-        commandLine.delegate = self
-        commandLine.isRichText = false
-        commandLine.allowsUndo = true
-        commandLine.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        commandLine.textContainerInset = NSSize(width: 6, height: 8)
-        // コマンドが勝手に書き換わらないようにする
-        commandLine.isAutomaticQuoteSubstitutionEnabled = false
-        commandLine.isAutomaticDashSubstitutionEnabled = false
-        commandLine.isAutomaticTextReplacementEnabled = false
-        commandLine.isAutomaticSpellingCorrectionEnabled = false
-        commandLine.setAccessibilityLabel("コマンドライン")
+        body.delegate = self
+        body.isRichText = false
+        body.allowsUndo = true
+        body.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        body.textContainerInset = NSSize(width: 6, height: 8)
+        // 内容が勝手に書き換わらないようにする
+        body.isAutomaticQuoteSubstitutionEnabled = false
+        body.isAutomaticDashSubstitutionEnabled = false
+        body.isAutomaticTextReplacementEnabled = false
+        body.isAutomaticSpellingCorrectionEnabled = false
         scroll.borderType = .bezelBorder
-        let label = NSTextField(labelWithString: "コマンドライン")
         label.textColor = .secondaryLabelColor
-        let notes = NSTextField(wrappingLabelWithString: Self.notes)
         notes.font = .systemFont(ofSize: 11)
         notes.textColor = .secondaryLabelColor
         notes.isSelectable = false
@@ -184,17 +190,21 @@ final class CommandEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func fill(title: String, commandLine: String) {
+    func fill(_ kind: Kind, title: String, body: String) {
+        self.title.placeholderString = kind == .command ? "タイトル" : "名前"
+        label.stringValue = kind == .command ? "コマンドライン" : "本文"
+        self.body.setAccessibilityLabel(label.stringValue)
+        notes.stringValue = kind == .command ? Self.commandNotes : ""
         self.title.stringValue = title
-        self.commandLine.string = commandLine
-        self.commandLine.undoManager?.removeAllActions()
+        self.body.string = body
+        self.body.undoManager?.removeAllActions()
     }
 
     // 変換中の Enter / Esc は入力メソッドが処理するので、ここには来ない
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
-            window?.makeFirstResponder(commandLine)
+            window?.makeFirstResponder(body)
         case #selector(NSResponder.cancelOperation(_:)): onCancel()
         default: return false
         }

@@ -1,25 +1,48 @@
 import AppKit
 import Carbon.HIToolbox
 import HasshaCore
+import UtusiCore
 
-/// ショートカットで開くパネル（SPEC 4.1〜4.4）。操作は utusi に合わせる
+/// ショートカットで開くパネル（SPEC 4.1〜4.5）。操作は utusi に合わせる
 final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
-    enum Screen { case home, searchApps, editor }
+    enum Screen { case home, searchApps, snippets, history, editor }
 
-    /// 編集中のコマンド
+    /// 一覧の1行
+    enum Row {
+        case launch(LaunchItem)
+        case snippet(Snippet)
+        case history(HistoryItem)
+
+        var id: String {
+            switch self {
+            case .launch(let item): item.id
+            case .snippet(let snippet): "snippet:\(snippet.id)"
+            case .history(let item): "history:\(item.id)"
+            }
+        }
+    }
+
+    /// 編集中のコマンドかスニペット
     private struct Draft {
+        var kind: ItemEditor.Kind
         var id: Int64?
         var title: String
-        var commandLine: String
+        var body: String
         var returnTo: Screen
     }
 
     let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 680, height: 420),
                          styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+    /// スニペットや履歴がロック中に選ばれた時。パネルは先に閉じる。解除したら、
+    /// 渡した呼び出し元で `open(_:caller:)` を呼ぶと続きに進む
+    var onLocked: (HomeItem, _ caller: NSRunningApplication?) -> Void = { _, _ in }
     private let store: LauncherStore
+    private let snippets: Store
+    private let monitor: ClipboardMonitor
     private let catalog: AppCatalog
     private let openApp: (InstalledApp) -> Void
     private let runCommand: (Command) -> Void
+    private let onPaste: (Paster.Outcome) -> Void
     private let inputSource = InputSourceSwitcher()
     /// アプリの一覧を調べる間も、画面を止めない
     private let scanning = DispatchQueue(label: "hassha.apps", qos: .userInitiated)
@@ -27,24 +50,31 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     private let field = NSTextField()
     private let table = NSTableView()
     private let list = NSView()
-    private let empty = NSTextField(labelWithString: "見つかりません")
+    private let empty = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
-    private let editor = CommandEditor()
+    private let editor = ItemEditor()
 
     private(set) var screen = Screen.home
     private var contents = LaunchList(apps: [], commands: [], usage: [:])
-    private(set) var items: [LaunchItem] = []
+    private(set) var rows: [Row] = []
     private var draft: Draft?
     /// 下端に出している確認。Enter で実行、Esc でやめる
     private(set) var confirmation: (() -> Void)?
     private(set) var message: String?
+    /// パネルを開いた時に最前面だったアプリ。ここへペーストする
+    private(set) var caller: NSRunningApplication?
 
-    convenience init(store: LauncherStore, catalog: AppCatalog, launcher: Launcher) {
-        self.init(store: store, catalog: catalog, openApp: launcher.open, runCommand: launcher.run)
+    convenience init(store: LauncherStore, snippets: Store, monitor: ClipboardMonitor, launcher: Launcher) {
+        self.init(store: store, snippets: snippets, monitor: monitor, catalog: AppCatalog(),
+                  openApp: launcher.open, runCommand: launcher.run, onPaste: launcher.report)
     }
 
-    init(store: LauncherStore, catalog: AppCatalog, openApp: @escaping (InstalledApp) -> Void, runCommand: @escaping (Command) -> Void) {
+    init(store: LauncherStore, snippets: Store, monitor: ClipboardMonitor, catalog: AppCatalog,
+         openApp: @escaping (InstalledApp) -> Void, runCommand: @escaping (Command) -> Void, onPaste: @escaping (Paster.Outcome) -> Void) {
         self.store = store
+        self.snippets = snippets
+        self.monitor = monitor
+        self.onPaste = onPaste
         self.catalog = catalog
         self.openApp = openApp
         self.runCommand = runCommand
@@ -56,6 +86,10 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             guard let self, confirmation == nil, message != nil else { return }
             message = nil
             updateFooter()
+        }
+        monitor.onChange = { [weak self] in
+            guard let self, panel.isVisible, screen == .history, confirmation == nil else { return }
+            reload(keepSelection: true)
         }
         scanApps()
     }
@@ -72,12 +106,25 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     }
 
     func open() {
+        let front = NSWorkspace.shared.frontmostApplication
+        open(nil, caller: front == .current ? nil : front)
+    }
+
+    /// `item` を渡すと、最初の画面でそれを選んだところから始める。
+    /// ペーストする時に `caller` が最前面でなければ、コピーだけになる
+    func open(_ item: HomeItem?, caller: NSRunningApplication?) {
         if panel.isVisible { return panel.makeKeyAndOrderFront(nil) }
-        show(.home)
+        begin(caller: caller)
         scanApps()
         place()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        if let item { enter(item) }
+    }
+
+    func begin(caller: NSRunningApplication?) {
+        self.caller = caller
+        show(.home)
     }
 
     func close() {
@@ -112,7 +159,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         guard contents.apps != apps else { return }
         contents.apps = apps
         // 確認を出している間に、選択中の行を変えない
-        if screen != .editor, confirmation == nil { reload(keepSelection: true) }
+        if screen == .home || screen == .searchApps, confirmation == nil { reload(keepSelection: true) }
     }
 
     // MARK: 画面
@@ -128,7 +175,12 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         guard next != .editor else { return updateFooter() }
         draft = nil
         field.stringValue = ""
-        field.placeholderString = next == .home ? "Search features, apps and commands" : "Search apps and commands"
+        field.placeholderString = switch next {
+        case .home: "Search features, apps and commands"
+        case .searchApps: "Search apps and commands"
+        case .snippets: "Search snippets"
+        case .history, .editor: "Search clipboard history"
+        }
         loadContents()
         reload()
         panel.makeFirstResponder(field)
@@ -144,12 +196,28 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     }
 
     private func reload(keepSelection: Bool = false) {
-        let selected = keepSelection ? selectedItem?.id : nil
+        let selected = keepSelection ? selectedRow?.id : nil
         let query = field.stringValue
-        items = screen == .home ? contents.home(matching: query) : contents.search(matching: query)
+        do {
+            rows = switch screen {
+            case .home: contents.home(matching: query).map(Row.launch)
+            case .searchApps: contents.search(matching: query).map(Row.launch)
+            case .snippets: try snippets.snippets(matching: query).map(Row.snippet)
+            case .history: try snippets.history(matching: query).map(Row.history)
+            case .editor: rows
+            }
+        } catch {
+            rows = []
+            message = "データを読み込めませんでした"
+        }
         table.reloadData()
-        if !items.isEmpty { select(items.firstIndex { $0.id == selected } ?? 0) }
-        empty.isHidden = !items.isEmpty
+        if !rows.isEmpty { select(rows.firstIndex { $0.id == selected } ?? 0) }
+        empty.isHidden = !rows.isEmpty
+        empty.stringValue = switch screen {
+        case .snippets where query.isEmpty: "スニペットはまだありません"
+        case .history where query.isEmpty: "履歴はまだありません"
+        default: "見つかりません"
+        }
         updateFooter()
     }
 
@@ -158,19 +226,18 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         table.scrollRowToVisible(row)
     }
 
-    private var selectedItem: LaunchItem? { items.indices.contains(table.selectedRow) ? items[table.selectedRow] : nil }
-    private var selectedCommand: Command? {
-        if case .command(let command)? = selectedItem { command } else { nil }
-    }
+    private var selectedRow: Row? { rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil }
 
     private func updateFooter() {
         footer.textColor = confirmation == nil ? .secondaryLabelColor : .systemRed
         if let message { footer.stringValue = message; return }
         let back = screen == .home ? "esc 閉じる" : "esc 戻る"
-        footer.stringValue = switch (screen, selectedItem) {
+        footer.stringValue = switch (screen, selectedRow) {
         case (.editor, _): "⌘↩ 保存　esc 取り消し"
-        case (_, .command): "↩ 実行　⌘E 編集　⌘⌫ 削除　\(back)"
-        case (_, .app): "↩ 起動　\(back)"
+        case (.snippets, _): "↩ ペースト　⌘E 編集　⌘⌫ 削除　\(back)"
+        case (.history, _): monitor.notice ?? "↩ ペースト　⌘S スニペットに登録　⌘⌫ 削除　\(back)"
+        case (_, .launch(.command)): "↩ 実行　⌘E 編集　⌘⌫ 削除　\(back)"
+        case (_, .launch(.app)): "↩ 起動　\(back)"
         default: "↑↓ 選択　↩ 決定　\(back)"
         }
     }
@@ -194,55 +261,111 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
 
     // MARK: 決定
 
-    private func choose(_ item: LaunchItem) {
-        switch item {
-        case .home(.searchApps):
+    private func choose(_ row: Row) {
+        switch row {
+        case .launch(let item):
             markUsed(item)
-            show(.searchApps)
-        case .home(.createCommand):
-            markUsed(item)
-            edit(Draft(id: nil, title: "", commandLine: "", returnTo: .home))
-        case .home: say("この機能はまだ使えません（開発中）")
-        case .app(let app):
-            markUsed(item)
-            close()
-            openApp(app)
-        case .command(let command):
-            markUsed(item)
-            close()
-            runCommand(command)
+            switch item {
+            case .home(let home): enter(home)
+            case .app(let app):
+                close()
+                openApp(app)
+            case .command(let command):
+                close()
+                runCommand(command)
+            }
+        case .snippet(let snippet):
+            paste(.text(TextClip(plain: snippet.body))) { [snippets] in
+                // 並び順のためだけの記録なので、失敗してもペーストは続ける
+                try? snippets.markSnippetUsed(id: snippet.id)
+            }
+        case .history(let item):
+            do {
+                let content = try snippets.content(ofHistory: item.id)
+                try snippets.moveToTop(historyID: item.id)
+                paste(content)
+            } catch {
+                reload(keepSelection: true)
+                say("この履歴は利用できません")
+            }
         }
+    }
+
+    /// 最初の画面の項目に進む
+    private func enter(_ item: HomeItem) {
+        let needsSnippets = [.searchSnippets, .createSnippet, .clipboardHistory].contains(item)
+        if needsSnippets, snippets.protection == .locked {
+            close()
+            return onLocked(item, caller)
+        }
+        switch item {
+        case .searchSnippets: show(.snippets)
+        case .clipboardHistory: show(.history)
+        case .searchApps: show(.searchApps)
+        case .createSnippet: edit(Draft(kind: .snippet, id: nil, title: "", body: "", returnTo: .home))
+        case .createCommand: edit(Draft(kind: .command, id: nil, title: "", body: "", returnTo: .home))
+        }
+    }
+
+    private func paste(_ content: ClipContent, onWritten: () -> Void = {}) {
+        let written = monitor.write(content)
+        guard written.isComplete else { return say("クリップボードに書き込めませんでした。もう一度お試しください") }
+        onWritten()
+        let target = caller
+        close()
+        Paster.paste(into: target, change: written.changeCount, done: onPaste)
     }
 
     /// 並び順のためだけの記録なので、失敗しても先に進む
     private func markUsed(_ item: LaunchItem) { try? store.markUsed(item) }
 
-    // MARK: コマンドの編集と削除
+    // MARK: 編集と削除
 
     private func edit(_ new: Draft) {
         show(.editor)
         draft = new
-        editor.fill(title: new.title, commandLine: new.commandLine)
+        editor.fill(new.kind, title: new.title, body: new.body)
         panel.makeFirstResponder(editor.title)
     }
 
     private func editSelected() {
-        guard let command = selectedCommand else { return say("編集できるのはコマンドだけです") }
-        edit(Draft(id: command.id, title: command.title, commandLine: command.commandLine, returnTo: screen))
+        switch selectedRow {
+        case .launch(.command(let command)):
+            edit(Draft(kind: .command, id: command.id, title: command.title, body: command.commandLine, returnTo: screen))
+        case .snippet(let snippet):
+            edit(Draft(kind: .snippet, id: snippet.id, title: snippet.name, body: snippet.body, returnTo: screen))
+        case .launch: say("編集できるのはコマンドだけです")
+        case .history, nil: break
+        }
+    }
+
+    private func createFromSelectedHistory() {
+        guard case .history(let item)? = selectedRow else { return }
+        guard case .text(let clip)? = try? snippets.content(ofHistory: item.id) else { return say("スニペットに登録できるのはテキストだけです") }
+        edit(Draft(kind: .snippet, id: nil, title: "", body: clip.plain, returnTo: .history))
     }
 
     private func deleteSelected() {
-        guard let command = selectedCommand else { return say("削除できるのはコマンドだけです") }
-        confirm("「\(command.title.prefix(20))」を削除しますか？　↩ 削除　esc やめる") { [weak self] in self?.delete(command) }
+        func ask(_ title: String, _ body: @escaping () throws -> Void) {
+            confirm("「\(title.prefix(20))」を削除しますか？　↩ 削除　esc やめる") { [weak self] in self?.delete(body) }
+        }
+        switch selectedRow {
+        case .launch(.command(let command)): ask(command.title) { [store] in try store.deleteCommand(command) }
+        case .snippet(let snippet): ask(snippet.name) { [snippets] in try snippets.deleteSnippet(id: snippet.id) }
+        case .history(let item): delete { try snippets.deleteHistory(id: item.id) }
+        case .launch: say("削除できるのはコマンドだけです")
+        case nil: break
+        }
     }
 
-    private func delete(_ command: Command) {
+    private func delete(_ body: () throws -> Void) {
         let index = table.selectedRow
         do {
-            try store.deleteCommand(command)
+            try body()
+            message = nil
             loadContents()
             reload()
-            if !items.isEmpty { select(min(index, items.count - 1)) }
+            if !rows.isEmpty { select(min(index, rows.count - 1)) }
         } catch {
             say("削除できませんでした")
         }
@@ -250,24 +373,31 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
 
     private var isDirty: Bool {
         guard let draft else { return false }
-        return editor.title.stringValue != draft.title || editor.commandLine.string != draft.commandLine
+        return editor.title.stringValue != draft.title || editor.body.string != draft.body
     }
 
     private func save() {
         guard let draft else { return }
-        let title = editor.title.stringValue, commandLine = editor.commandLine.string
-        guard !title.allSatisfy(\.isWhitespace) else {
+        let title = editor.title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), body = editor.body.string
+        guard !title.isEmpty else {
             panel.makeFirstResponder(editor.title)
-            return say("タイトルを入力してください")
+            return say(draft.kind == .command ? "タイトルを入力してください" : "名前を入力してください")
         }
-        guard let entry = CommandEntry(title: title, commandLine: commandLine) else {
-            panel.makeFirstResponder(editor.commandLine)
-            return say(commandLine.allSatisfy(\.isWhitespace) ? "コマンドラインを入力してください" : "コマンドラインに使えない文字があります")
+        guard !body.allSatisfy(\.isWhitespace) else {
+            panel.makeFirstResponder(editor.body)
+            return say(draft.kind == .command ? "コマンドラインを入力してください" : "本文を入力してください")
         }
         do {
-            if let id = draft.id { try store.updateCommand(id: id, to: entry) } else { try store.addCommand(entry) }
+            switch draft.kind {
+            case .command:
+                guard let entry = CommandEntry(title: title, commandLine: body) else { return say("コマンドラインに使えない文字があります") }
+                if let id = draft.id { try store.updateCommand(id: id, to: entry) } else { try store.addCommand(entry) }
+            case .snippet:
+                if let id = draft.id { try snippets.updateSnippet(Snippet(id: id, name: title, body: body)) }
+                else { try snippets.addSnippet(name: title, body: body) }
+            }
             show(draft.returnTo)
-            say("「\(entry.title.prefix(20))」を保存しました")
+            say("「\(title.prefix(20))」を保存しました")
         } catch {
             say("保存できませんでした")
         }
@@ -304,8 +434,9 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         switch (screen, Int(event.keyCode), event.charactersIgnoringModifiers?.lowercased()) {
         case (.editor, kVK_Return, _), (.editor, kVK_ANSI_KeypadEnter, _): save()
-        case (.home, kVK_Delete, _), (.searchApps, kVK_Delete, _): deleteSelected()
-        case (.home, _, "e"), (.searchApps, _, "e"): editSelected()
+        case (.home, kVK_Delete, _), (.searchApps, kVK_Delete, _), (.snippets, kVK_Delete, _), (.history, kVK_Delete, _): deleteSelected()
+        case (.home, _, "e"), (.searchApps, _, "e"), (.snippets, _, "e"): editSelected()
+        case (.history, _, "s"): createFromSelectedHistory()
         default: return false
         }
         return true
@@ -321,7 +452,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         switch selector {
         case #selector(NSResponder.moveUp(_:)): move(-1)
         case #selector(NSResponder.moveDown(_:)): move(1)
-        case #selector(NSResponder.insertNewline(_:)): if let selectedItem { choose(selectedItem) }
+        case #selector(NSResponder.insertNewline(_:)): if let selectedRow { choose(selectedRow) }
         case #selector(NSResponder.cancelOperation(_:)): screen == .home ? close() : show(.home)
         case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): break
         default: return false
@@ -330,28 +461,48 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     }
 
     private func move(_ step: Int) {
-        if !items.isEmpty { select(min(max(table.selectedRow + step, 0), items.count - 1)) }
+        if !rows.isEmpty { select(min(max(table.selectedRow + step, 0), rows.count - 1)) }
     }
 
     @objc private func doubleClicked() {
         dismissConfirmation()
-        if items.indices.contains(table.clickedRow) { choose(items[table.clickedRow]) }
+        if rows.indices.contains(table.clickedRow) { choose(rows[table.clickedRow]) }
     }
 
     // MARK: 一覧
 
-    func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("row")
         let view = tableView.makeView(withIdentifier: id, owner: nil) as? RowView ?? RowView()
         view.identifier = id
-        view.show(self.row(items[row]))
+        view.show(display(rows[row]))
         return view
     }
 
     /// アプリとコマンドは、アイコンと右側の文字で見分けられるようにする
-    private func row(_ item: LaunchItem) -> PanelRow {
+    private func display(_ row: Row) -> PanelRow {
+        switch row {
+        case .launch(let item): return display(item)
+        case .snippet(let snippet):
+            return PanelRow(icon: .symbol("text.quote"), title: snippet.name, detail: Self.oneLine(snippet.body))
+        case .history(let item):
+            let date = item.date.formatted(.relative(presentation: .named))
+            switch item.kind {
+            case .text(let preview): return PanelRow(icon: .symbol("doc.plaintext"), title: Self.oneLine(preview), detail: date)
+            case .image(let width, let height):
+                return PanelRow(icon: .image { [snippets] in try? snippets.thumbnail(ofHistory: item.id) },
+                                title: "画像 \(width) × \(height)", detail: date)
+            }
+        }
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private func display(_ item: LaunchItem) -> PanelRow {
         switch item {
         case .home(let home):
             let (symbol, detail) = switch home {
@@ -368,8 +519,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             let folder = (app.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             return PanelRow(icon: .app(app.url), title: app.name, detail: isUnique ? "アプリ" : "アプリ: \(folder)")
         case .command(let command):
-            let line = command.commandLine.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return PanelRow(icon: .symbol("apple.terminal"), title: command.title, detail: "コマンド: \(line)")
+            return PanelRow(icon: .symbol("apple.terminal"), title: command.title, detail: "コマンド: \(Self.oneLine(command.commandLine))")
         }
     }
 

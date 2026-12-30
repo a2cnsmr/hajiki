@@ -1,7 +1,8 @@
 import AppKit
 import HasshaCore
+import UtusiCore
 
-/// アプリとコマンドを起動する。失敗した時だけ知らせる（SPEC 4.3）
+/// アプリとコマンドを起動する。失敗した時と、ペーストできなかった時だけ知らせる（SPEC 4.3）
 final class Launcher {
     private let runner = CommandRunner()
     private let toast = Toast()
@@ -18,6 +19,15 @@ final class Launcher {
         runner.run(command.entry) { [toast] failure in
             guard let failure else { return }
             DispatchQueue.main.async { toast.show(Self.message(command.title, failure)) }
+        }
+    }
+
+    func report(_ outcome: Paster.Outcome) {
+        switch outcome {
+        case .pasted: break
+        case .notAllowed: toast.show("コピーしました（自動でペーストするには、アクセシビリティの許可が必要です）")
+        case .clipboardChanged: toast.show("クリップボードが書き換えられたため、ペーストしませんでした")
+        case .callerUnavailable: toast.show("コピーしました")
         }
     }
 

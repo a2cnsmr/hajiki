@@ -49,7 +49,7 @@ private final class Fixture {
     let f = try Fixture(protected: protected)
     let before = try f.files(f.source)
     #expect(f.importer.shouldOffer)
-    #expect(try f.importer.run() == .init(isProtected: protected, excludedApps: ["com.example.secret"]))
+    #expect(try f.importer.run() == .init(isProtected: protected, excludedApps: ["com.example.secret"], unreadableHistoryCount: protected ? nil : 0))
     #expect(try f.files(f.source) == before)
 
     let store = try f.open(), original = try Store(directory: f.source)
@@ -123,6 +123,41 @@ private final class Fixture {
     try good.write(to: f.sourceFile)
     _ = try f.importer.run()
     #expect(try f.open().snippets().count == 2)
+}
+
+/// 画像を移した後に失敗しても、取り込み先を元に戻す
+@Test(arguments: [false, true]) func failureAtTheLastStepIsUndone(hasEmptyStore: Bool) throws {
+    struct Stop: Error {}
+    let f = try Fixture()
+    try LauncherStore(directory: f.destination).addCommand(entry("残す"))
+    if hasEmptyStore { _ = try f.open() }
+    func paths() throws -> Set<String> { Set(try FileManager.default.subpathsOfDirectory(atPath: f.destination.path)) }
+    let before = try f.files(f.destination), pathsBefore = try paths(), source = try f.files(f.source)
+
+    var importer = f.importer
+    var movedImages = false
+    importer.willCommit = {
+        movedImages = try !FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent("clipboard/images").path).isEmpty
+        throw Stop()
+    }
+    #expect(throws: Stop.self) { try importer.run() }
+    #expect(movedImages)
+    #expect(try f.files(f.destination) == before)
+    #expect(try paths() == pathsBefore)
+    #expect(try f.files(f.source) == source)
+
+    _ = try f.importer.run()
+    let store = try f.open()
+    #expect(try store.history().allSatisfy { (try? store.content(ofHistory: $0.id)) != nil })
+}
+
+/// 元の画像が欠けていても、ほかのデータは取り込み、開けない数を返す
+@Test func missingImageIsCountedButDoesNotStopTheImport() throws {
+    let f = try Fixture()
+    try FileManager.default.removeItem(at: f.source.appendingPathComponent("clipboard/images"))
+    #expect(try f.importer.run().unreadableHistoryCount == 1)
+    #expect(try f.open().snippets().count == 2)
+    #expect(try f.open().history().count == 2)
 }
 
 @Test func nothingToImport() throws {
