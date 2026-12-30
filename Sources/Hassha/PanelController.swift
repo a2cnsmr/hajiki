@@ -36,6 +36,8 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     /// スニペットや履歴がロック中に選ばれた時。パネルは先に閉じる。解除したら、
     /// 渡した呼び出し元で `open(_:caller:)` を呼ぶと続きに進む
     var onLocked: (HomeItem, _ caller: NSRunningApplication?) -> Void = { _, _ in }
+    /// ⌘, が押された時。パネルは先に閉じる
+    var onOpenSettings: () -> Void = {}
     /// 暗号化などの処理中か。その間にスニペットと履歴を読むと、終わるまで画面が止まる
     var isBusy: () -> Bool = { false }
     private let store: LauncherStore
@@ -240,7 +242,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         case (.history, _): monitor.notice ?? "↩ ペースト　⌘S スニペットに登録　⌘⌫ 削除　\(back)"
         case (_, .launch(.command)): "↩ 実行　⌘E 編集　⌘⌫ 削除　\(back)"
         case (_, .launch(.app)): "↩ 起動　\(back)"
-        default: "↑↓ 選択　↩ 決定　\(back)"
+        default: "↑↓ 選択　↩ 決定　⌘, 設定　\(back)"
         }
     }
 
@@ -411,8 +413,20 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
 
     private func cancelEditing() {
         let back = draft?.returnTo ?? .home
-        guard isDirty else { return show(back) }
-        confirm("変更を破棄しますか？　↩ 破棄　esc 編集に戻る") { [weak self] in self?.show(back) }
+        discardChanges { [weak self] in self?.show(back) }
+    }
+
+    private func openSettings() {
+        discardChanges { [weak self] in
+            self?.close()
+            self?.onOpenSettings()
+        }
+    }
+
+    /// 保存していない変更があれば、確認してから進む
+    private func discardChanges(then action: @escaping () -> Void) {
+        guard screen == .editor, isDirty else { return action() }
+        confirm("変更を破棄しますか？　↩ 破棄　esc 編集に戻る", action)
     }
 
     // MARK: キー操作
@@ -439,6 +453,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         // 日本語変換中は、入力メソッドに任せる
         if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         switch (screen, Int(event.keyCode), event.charactersIgnoringModifiers?.lowercased()) {
+        case (_, _, ","): openSettings()
         case (.editor, kVK_Return, _), (.editor, kVK_ANSI_KeypadEnter, _): save()
         case (.home, kVK_Delete, _), (.searchApps, kVK_Delete, _), (.snippets, kVK_Delete, _), (.history, kVK_Delete, _): deleteSelected()
         case (.home, _, "e"), (.searchApps, _, "e"), (.snippets, _, "e"): editSelected()

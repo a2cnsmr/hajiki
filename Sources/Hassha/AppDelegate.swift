@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var monitor: ClipboardMonitor!
     private var panel: PanelController!
     private var statusItem: NSStatusItem!
+    private var utusiWatcher: LaunchWatcher?
+    private var isWarningUtusi = false
     private var unlockWindow: NSWindow?
     private var settingsWindow: NSWindow?
     /// 設定画面から解除を始めた。終わったら設定画面に戻る
@@ -42,12 +44,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                                    excludedApps: { [settings] in settings.excludedApps })
         panel = PanelController(store: store, snippets: snippets, monitor: monitor, launcher: Launcher())
         panel.isBusy = { [protection] in protection!.isBusy }
+        panel.onOpenSettings = { [weak self] in self?.openSettings(nil) }
         panel.onLocked = { [weak self] in self?.showUnlock(then: ($0, $1)) }
         setUpStatusItem()
         let hasHotKey = register(settings.hotKey)
         if !isLocked { monitor.start() }
 
-        guide.warnIfRunning()
+        let warn = { [weak self] in
+            // 知らせている間に utusi が起動し直しても、重ねて出さない
+            guard let self, !isWarningUtusi else { return }
+            isWarningUtusi = true
+            guide.warnIfRunning()
+            isWarningUtusi = false
+        }
+        warn()
+        // ログイン時など、utusi が後から起動した時も知らせる
+        utusiWatcher = LaunchWatcher(bundleID: UtusiImport.bundleID, onLaunch: warn)
         if !settings.didExplainAccessibility, !Paster.isAllowed { explainAccessibility() }
         settings.didExplainAccessibility = true
         if !hasHotKey { warnHotKey() }

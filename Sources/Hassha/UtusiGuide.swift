@@ -72,3 +72,17 @@ struct UtusiGuide {
         return running.isEmpty
     }
 }
+
+/// アプリが後から起動したことを知らせる。
+/// 起動の通知（didLaunchApplicationNotification）は、utusi のようなメニューバーのアプリでは届かないので使わない
+final class LaunchWatcher {
+    private var observation: NSKeyValueObservation?
+
+    /// `onLaunch` はメインスレッドで呼ぶ
+    init(bundleID: String, onLaunch: @escaping () -> Void) {
+        observation = NSWorkspace.shared.observe(\.runningApplications, options: .new) { _, change in
+            guard change.kind == .insertion, change.newValue?.contains(where: { $0.bundleIdentifier == bundleID }) == true else { return }
+            DispatchQueue.main.async(execute: onLaunch)
+        }
+    }
+}

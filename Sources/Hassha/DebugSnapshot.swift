@@ -287,6 +287,22 @@ enum DebugSnapshot {
         guard case .nothing = FileTransfer.readCommands(file, for: store) else { return check(false, "形式の違うファイルは登録しない") }
         check(try store.commands().count == count + 1, "登録済みのものや、形式の違うファイルは登録しない")
 
+        // 設定を開く
+        var settingsOpened = 0
+        controller.onOpenSettings = { settingsOpened += 1 }
+        controller.open(nil, caller: nil)
+        key(43, ",", .command)
+        check(settingsOpened == 1 && !controller.panel.isVisible, "⌘, でパネルを閉じて設定を開く")
+        controller.open(.createCommand, caller: nil)
+        type("途中")
+        key(43, ",", .command)
+        check(settingsOpened == 1 && controller.confirmation != nil, "編集中の変更があれば、設定を開く前に確認する")
+        esc()
+        check(controller.screen == .editor && controller.panel.isVisible && settingsOpened == 1, "確認をやめると編集に戻り、設定は開かない")
+        key(43, ",", .command)
+        enter()
+        check(settingsOpened == 2 && !controller.panel.isVisible, "破棄すると設定を開く")
+
         // 処理中
         controller.isBusy = { true }
         controller.begin(caller: nil)
@@ -298,6 +314,12 @@ enum DebugSnapshot {
         enter()
         check(controller.screen == .editor, "処理中もコマンドは使える")
         controller.close()
+
+        let failures: [(CommandRunner.Failure, String)] = [
+            (.couldNotStart, "シェルを起動できませんでした"), (.exitCode(127), "コマンドが見つかりません"), (.exitCode(3), "終了コード 3"), (.signal(9), "シグナル 9"),
+        ]
+        check(failures.allSatisfy { Launcher.message("Open report", $0).contains("Open report") && Launcher.message("Open report", $0).contains($1) },
+              "失敗したコマンドの名前と理由を知らせる")
 
         let toast = Toast()
         toast.prepare(Launcher.message("Open report", .exitCode(127)))
