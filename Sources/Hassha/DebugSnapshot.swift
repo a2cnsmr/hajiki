@@ -187,6 +187,44 @@ enum DebugSnapshot {
         check(controller.screen == .history, "変更がなければ、確認なしで履歴に戻る")
         commandDelete()
         check(try snippets.history().count == 2, "⌘⌫ で履歴を1件削除する")
+        for _ in 1...3 { key(51, "\u{7f}", .command, isRepeat: true) }
+        check(try snippets.history().count == 2, "⌘⌫ を押し続けても、続けて削除しない")
+        controller.close()
+
+        // 操作していない間に、選んでいた項目が消える
+        for i in 1...50 { _ = try snippets.addText(TextClip(plain: "item \(i)")) }
+        controller.open(.clipboardHistory, caller: nil)
+        for _ in 1..<50 { down() }
+        check(controller.selectedRow?.id == controller.rows.last?.id && titles.last == "item 1", "一番古い履歴を選ぶ")
+        _ = try snippets.addText(TextClip(plain: "item 51"))
+        monitor.onChange()
+        try save(content, "selection-lost")
+        check(titles.first == "item 51" && controller.selectedRow == nil, "選んでいた履歴が押し出されたら、別の履歴を選ばない")
+        monitor.onChange()
+        enter()
+        check(controller.selectedRow == nil && controller.panel.isVisible, "選び直すまで Enter を無視する")
+        down()
+        check(controller.selectedRow?.id == controller.rows.first?.id, "↓ で選び直せる")
+        _ = try snippets.addText(TextClip(plain: "item 52"))
+        monitor.onChange()
+        check(controller.selectedRow?.id == controller.rows[1].id, "新しいコピーが入っても、選んでいた履歴を選び続ける")
+        controller.close()
+
+        let zed = InstalledApp(url: URL(fileURLWithPath: "/Applications/Zed.app"), name: "Zed")
+        let zedCommand = try store.addCommand(CommandEntry(title: "Zed", commandLine: "true")!)
+        // この Mac に入っているアプリに左右されないよう、固定の一覧を使う
+        for screen in [PanelController.Screen.home, .searchApps] {
+            controller.show(apps: [zed])
+            controller.show(screen)
+            type("zed")
+            if case .launch(.command)? = controller.selectedRow { down() }
+            check(controller.selectedRow?.id == LaunchItem.app(zed).id, "同じ名前のコマンドがあるアプリを選ぶ")
+            controller.show(apps: [])
+            enter()
+            check(titles == ["Zed"] && controller.selectedRow == nil && ran.count == 1, "選んでいたアプリが消えても、同じ名前のコマンドを実行しない")
+        }
+        try store.deleteCommand(zedCommand)
+        controller.show(apps: apps)
         controller.close()
 
         // ロック中
@@ -195,7 +233,7 @@ enum DebugSnapshot {
         let lockedController = makeController(locked)
         var asked: [HomeItem] = []
         // 最前面のアプリとは違うものを呼び出し元にして、引き継がれるかを見る
-        let caller = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first!
+        let caller = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first ?? .current
         var handedOver: [NSRunningApplication?] = []
         lockedController.onLocked = { asked.append($0); handedOver.append($1) }
         for (screen, item) in [("search sn", HomeItem.searchSnippets), ("clip", .clipboardHistory), ("create sn", .createSnippet)] {

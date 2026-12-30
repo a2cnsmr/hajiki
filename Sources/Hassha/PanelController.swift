@@ -199,8 +199,11 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         }
     }
 
+    /// `keepSelection` は、操作していない間に一覧が変わった時に使う。選んでいた項目が消えたら、選択を外す。
+    /// 別の項目に移すと、続けて押した Enter で、選んでいないコマンドの実行やペーストをしてしまう
     private func reload(keepSelection: Bool = false) {
-        let selected = keepSelection ? selectedRow?.id : nil
+        let keepsSelection = keepSelection && !rows.isEmpty
+        let selected = selectedRow?.id
         let query = field.stringValue
         do {
             rows = switch screen {
@@ -215,7 +218,11 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             message = "データを読み込めませんでした"
         }
         table.reloadData()
-        if !rows.isEmpty { select(rows.firstIndex { $0.id == selected } ?? 0) }
+        if let index = keepsSelection ? rows.firstIndex(where: { $0.id == selected }) : rows.indices.first {
+            select(index)
+        } else {
+            table.deselectAll(nil)
+        }
         empty.isHidden = !rows.isEmpty
         empty.stringValue = switch screen {
         case .snippets where query.isEmpty: "スニペットはまだありません"
@@ -230,7 +237,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         table.scrollRowToVisible(row)
     }
 
-    private var selectedRow: Row? { rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil }
+    var selectedRow: Row? { rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil }
 
     private func updateFooter() {
         footer.textColor = confirmation == nil ? .secondaryLabelColor : .systemRed
@@ -238,6 +245,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         let back = screen == .home ? "esc 閉じる" : "esc 戻る"
         footer.stringValue = switch (screen, selectedRow) {
         case (.editor, _): "⌘↩ 保存　esc 取り消し"
+        case (_, nil) where !rows.isEmpty: "選んでいた項目がなくなりました。↑↓ で選び直してください　\(back)"
         case (.snippets, _): "↩ ペースト　⌘E 編集　⌘⌫ 削除　\(back)"
         case (.history, _): monitor.notice ?? "↩ ペースト　⌘S スニペットに登録　⌘⌫ 削除　\(back)"
         case (_, .launch(.command)): "↩ 実行　⌘E 編集　⌘⌫ 削除　\(back)"
@@ -452,6 +460,8 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return false }
         // 日本語変換中は、入力メソッドに任せる
         if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        // 押し続けた時に、確認のない履歴が続けて消えないようにする
+        if event.isARepeat, screen != .editor, Int(event.keyCode) == kVK_Delete { return true }
         switch (screen, Int(event.keyCode), event.charactersIgnoringModifiers?.lowercased()) {
         case (_, _, ","): openSettings()
         case (.editor, kVK_Return, _), (.editor, kVK_ANSI_KeypadEnter, _): save()
