@@ -175,8 +175,8 @@ struct CommandPreviewSheet: View {
             .border(.separator)
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(preview.notes + [
-                    "hassha に許可した権限（アクセシビリティなど）は、コマンドにも及ぶことがあります",
-                    "時間の制限はなく、hassha を終了しても動き続けます",
+                    "hassha に許可した権限（アクセシビリティなど）は、コマンドにも及びます",
+                    "時間の制限はなく、hassha を終了しても、権限を持ったまま動き続けます",
                 ], id: \.self) { Text("・" + $0).fixedSize(horizontal: false, vertical: true) }
             }
             .font(.callout).foregroundStyle(.secondary)

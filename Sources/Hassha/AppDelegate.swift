@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         alert.messageText = "自動でペーストするには、許可が必要です"
         alert.informativeText = """
             hassha は、選んだ内容を作業中のアプリへペーストするために ⌘V を送ります。\
-            これには「アクセシビリティ」の許可が必要です。この許可は、hassha から実行するコマンドにも及ぶことがあります。
+            これには「アクセシビリティ」の許可が必要です。この許可は、hassha から実行するコマンドにも及びます。
 
             許可しない場合も、内容はコピーされるので、自分で ⌘V を押してペーストできます。
             """
