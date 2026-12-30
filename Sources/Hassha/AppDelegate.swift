@@ -8,15 +8,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private static let isRelease = Bundle.main.bundleIdentifier == "local.hassha.app"
 
     private let hotKeys = HotKeyCenter()
-    private let hotKey: HotKey = isRelease ? .initial : .development
-    private let settings = Settings()
+    private let settings = Settings(initialHotKey: isRelease ? .initial : .development)
     private let focus = AppFocus()
+    private var store: LauncherStore!
     private var snippets: Store!
     private var protection: Protection!
     private var monitor: ClipboardMonitor!
     private var panel: PanelController!
     private var statusItem: NSStatusItem!
     private var unlockWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    /// 設定画面から解除を始めた。終わったら設定画面に戻る
+    private var unlocksForSettings = false
     /// 解除した後に進む画面と、最初にパネルを開いた時の呼び出し元
     private var afterUnlock: (item: HomeItem, caller: NSRunningApplication?)?
 
@@ -28,7 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 1件でも記録すると取り込めなくなるので、データを開く前に案内する
         guard guide.offerImport() else { return NSApp.terminate(nil) }
 
-        let store: LauncherStore
         do {
             store = try LauncherStore(directory: directory)
             snippets = try Store(directory: directory, databaseName: UtusiImport.snippetsDatabase)
@@ -39,14 +41,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         monitor = ClipboardMonitor(store: snippets, isPaused: { [settings] in settings.isPaused },
                                    excludedApps: { [settings] in settings.excludedApps })
         panel = PanelController(store: store, snippets: snippets, monitor: monitor, launcher: Launcher())
+        panel.isBusy = { [protection] in protection!.isBusy }
         panel.onLocked = { [weak self] in self?.showUnlock(then: ($0, $1)) }
         setUpStatusItem()
-        if !hotKeys.register(hotKey, id: 1, onPress: { [weak self] in self?.panel.toggle() }) { warnHotKey() }
+        let hasHotKey = register(settings.hotKey)
         if !isLocked { monitor.start() }
 
         guide.warnIfRunning()
         if !settings.didExplainAccessibility, !Paster.isAllowed { explainAccessibility() }
         settings.didExplainAccessibility = true
+        if !hasHotKey { warnHotKey() }
         if isLocked { showUnlock(then: nil) }
     }
 
@@ -57,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 解除したら `next` の画面に進む
     private func showUnlock(then next: (item: HomeItem, caller: NSRunningApplication?)?) {
         afterUnlock = next
+        unlocksForSettings = NSApp.isActive && settingsWindow?.isVisible == true
         if unlockWindow == nil {
             let view = UnlockView(protection: protection, onUnlock: { [weak self] in self?.didUnlock() },
                                   onLater: { [weak self] in self?.unlockWindow?.close() })
@@ -84,9 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// 次に開いた時に、入力の途中のパスワードを残さない
     func windowWillClose(_ notification: Notification) {
-        guard notification.object as? NSWindow === unlockWindow else { return }
-        unlockWindow = nil
-        afterUnlock = nil
+        let window = notification.object as? NSWindow
+        if window === unlockWindow {
+            unlockWindow = nil
+            afterUnlock = nil
+            if unlocksForSettings, let settingsWindow { return settingsWindow.makeKeyAndOrderFront(nil) }
+        } else if window === settingsWindow {
+            // キーの入力待ちのまま閉じても、ショートカットを元に戻す
+            settingsWindow?.makeFirstResponder(nil)
+            settingsWindow = nil
+            if let unlockWindow { return unlockWindow.makeKeyAndOrderFront(nil) }
+        } else {
+            return
+        }
         focus.giveBack()
     }
 
@@ -108,6 +123,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return false
     }
 
+    // MARK: 設定
+
+    @objc private func openSettings(_ sender: Any?) {
+        if settingsWindow == nil {
+            let view = SettingsView(
+                settings: settings, protection: protection, store: store, snippets: snippets,
+                changeHotKey: { [weak self] in self?.changeHotKey($0) ?? false },
+                suspendHotKey: { [weak self] in self?.suspendHotKey($0) },
+                deleteAllHistory: { [weak self] in try self?.monitor.deleteAllHistory() },
+                unlock: { [weak self] in self?.showUnlock(then: nil) })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "hassha の設定"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            settingsWindow = window
+        }
+        focus.take()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func register(_ key: HotKey) -> Bool {
+        hotKeys.register(key, id: 1) { [weak self] in self?.panel.toggle() }
+    }
+
+    /// 登録できなければ、前のショートカットに戻す
+    private func changeHotKey(_ key: HotKey) -> Bool {
+        guard register(key) else {
+            _ = register(settings.hotKey)
+            return false
+        }
+        settings.hotKey = key
+        return true
+    }
+
+    private func suspendHotKey(_ suspend: Bool) {
+        if suspend { hotKeys.unregister(id: 1) } else { _ = register(settings.hotKey) }
+    }
+
     // MARK: メニュー
 
     private func setUpStatusItem() {
@@ -126,12 +181,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
-        add("パネルを開く（\(hotKey.label)）", #selector(openPanel(_:)))
+        func add(_ title: String, _ action: Selector, key: String = "") {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+        }
+        add("パネルを開く（\(settings.hotKey.label)）", #selector(openPanel(_:)))
         if isLocked { add("スニペットと履歴のロックを解除…", #selector(unlock(_:))) }
         else { add(settings.isPaused ? "クリップボードの記録を再開" : "クリップボードの記録を一時停止", #selector(togglePause(_:))) }
         if !Paster.isAllowed { add("自動ペーストを許可…", #selector(allowPaste(_:))) }
         menu.addItem(.separator())
+        add("設定…", #selector(openSettings(_:)), key: ",")
         menu.addItem(withTitle: "hassha を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
@@ -152,7 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        for menu in [NSMenu(title: "hassha"), edit] {
+        let window = NSMenu(title: "ウインドウ")
+        window.addItem(withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for menu in [NSMenu(title: "hassha"), edit, window] {
             let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu
             main.addItem(item)
@@ -181,9 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func warnHotKey() {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(hotKey.label) を登録できませんでした"
-        alert.informativeText = "パネルは、メニューバーのアイコンから開けます。"
-        _ = focus.run(alert)
+        alert.messageText = "\(settings.hotKey.label) を登録できませんでした"
+        alert.informativeText = "パネルは、メニューバーのアイコンから開けます。設定で別のショートカットを選べます。"
+        alert.addButton(withTitle: "設定を開く")
+        alert.addButton(withTitle: "あとで")
+        if focus.run(alert) == .alertFirstButtonReturn { openSettings(nil) }
     }
 
     private func failToOpen(_ error: Error) {

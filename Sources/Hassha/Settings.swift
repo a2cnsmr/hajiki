@@ -1,22 +1,29 @@
 import Foundation
 
 /// UserDefaults に保存する設定
-final class Settings {
+final class Settings: ObservableObject {
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-
-    /// クリップボードを記録しないアプリの Bundle ID
-    var excludedApps: [String] {
-        get { defaults.stringArray(forKey: "excludedApps") ?? [] }
-        set { defaults.set(newValue, forKey: "excludedApps") }
+    /// 呼び出しショートカット
+    @Published var hotKey: HotKey {
+        didSet { defaults.set(try? JSONEncoder().encode(hotKey), forKey: "hotKey") }
     }
-    var isPaused: Bool {
-        get { defaults.bool(forKey: "isPaused") }
-        set { defaults.set(newValue, forKey: "isPaused") }
+    /// クリップボードを記録しないアプリの Bundle ID
+    @Published var excludedApps: [String] {
+        didSet { defaults.set(excludedApps, forKey: "excludedApps") }
+    }
+    @Published var isPaused: Bool {
+        didSet { defaults.set(isPaused, forKey: "isPaused") }
     }
     var didExplainAccessibility: Bool {
         get { defaults.bool(forKey: "didExplainAccessibility") }
         set { defaults.set(newValue, forKey: "didExplainAccessibility") }
+    }
+
+    init(defaults: UserDefaults = .standard, initialHotKey: HotKey) {
+        self.defaults = defaults
+        hotKey = defaults.data(forKey: "hotKey").flatMap { try? JSONDecoder().decode(HotKey.self, from: $0) } ?? initialHotKey
+        excludedApps = defaults.stringArray(forKey: "excludedApps") ?? []
+        isPaused = defaults.bool(forKey: "isPaused")
     }
 }

@@ -101,3 +101,8 @@ func entry(_ title: String, _ commandLine: String = "true") -> CommandEntry { Co
         #expect(throws: CommandFile.ReadError.invalidFormat) { try CommandFile.read(Data(bad.utf8)) }
     }
 }
+
+@Test func hiddenCharactersAreShownBeforeImport() {
+    #expect(CommandFile.visible("echo 'こんにちは 👨‍👩‍👧' \\\n\t| cat") == "echo 'こんにちは 👨‍👩‍👧' \\\n\t| cat")
+    #expect(CommandFile.visible("a\u{202E}b\u{200B}c\rd\u{1B}[2K\u{2028}") == "a<U+202E>b<U+200B>c<U+000D>d<U+001B>[2K<U+2028>")
+}

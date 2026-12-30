@@ -36,6 +36,8 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     /// スニペットや履歴がロック中に選ばれた時。パネルは先に閉じる。解除したら、
     /// 渡した呼び出し元で `open(_:caller:)` を呼ぶと続きに進む
     var onLocked: (HomeItem, _ caller: NSRunningApplication?) -> Void = { _, _ in }
+    /// 暗号化などの処理中か。その間にスニペットと履歴を読むと、終わるまで画面が止まる
+    var isBusy: () -> Bool = { false }
     private let store: LauncherStore
     private let snippets: Store
     private let monitor: ClipboardMonitor
@@ -291,9 +293,12 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         }
     }
 
+    private static let busyMessage = "スニペットと履歴を処理しています。終わってから、もう一度お試しください"
+
     /// 最初の画面の項目に進む
     private func enter(_ item: HomeItem) {
         let needsSnippets = [.searchSnippets, .createSnippet, .clipboardHistory].contains(item)
+        if needsSnippets, isBusy() { return say(Self.busyMessage) }
         if needsSnippets, snippets.protection == .locked {
             close()
             return onLocked(item, caller)
@@ -387,6 +392,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             panel.makeFirstResponder(editor.body)
             return say(draft.kind == .command ? "コマンドラインを入力してください" : "本文を入力してください")
         }
+        if draft.kind == .snippet, isBusy() { return say(Self.busyMessage) }
         do {
             switch draft.kind {
             case .command:

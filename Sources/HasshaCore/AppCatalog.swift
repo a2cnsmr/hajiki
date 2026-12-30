@@ -38,8 +38,7 @@ public final class AppCatalog: @unchecked Sendable {
             if let old = cache[url.path], old.modified == modified {
                 entry = old
             } else {
-                let name = Self.localizedName(of: url, languages: languages) ?? url.deletingPathExtension().lastPathComponent
-                entry = Cached(modified: modified, app: InstalledApp(url: url, name: name))
+                entry = Cached(modified: modified, app: InstalledApp(url: url, name: Self.name(of: url, languages: languages)))
             }
             next[url.path] = entry
             result.append(entry.app)
@@ -59,6 +58,11 @@ public final class AppCatalog: @unchecked Sendable {
                   values.isDirectory == true, values.isSymbolicLink != true else { return [] }
             return findApps(in: url)
         }
+    }
+
+    /// 画面に出す名前。使用中の言語での名前がなければ、`.app` を除いたファイル名
+    public static func name(of app: URL, languages: [String] = Locale.preferredLanguages) -> String {
+        localizedName(of: app, languages: languages) ?? app.deletingPathExtension().lastPathComponent
     }
 
     /// アプリに入っている、使用中の言語での名前。

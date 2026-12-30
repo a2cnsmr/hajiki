@@ -218,9 +218,101 @@ enum DebugSnapshot {
         unlockWindow.contentView = host
         try save(host, "unlock")
 
+        // 設定
+        let defaults = MemoryDefaults()
+        let settings = Settings(defaults: defaults, initialHotKey: .development)
+        settings.excludedApps = ["com.apple.calculator", "com.example.missing"]
+        func settingsWindow(_ snippets: Store, _ protection: Protection) -> NSWindow {
+            let view = SettingsView(settings: settings, protection: protection, store: store, snippets: snippets, changeHotKey: { _ in true },
+                                    suspendHotKey: { _ in }, deleteAllHistory: {}, unlock: {}).frame(height: 1000)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: view)
+            return window
+        }
+        let protection = Protection(store: snippets)
+        try save(settingsWindow(snippets, protection).contentView!, "settings")
+        try save(settingsWindow(locked, Protection(store: locked)).contentView!, "settings-locked")
+        for purpose in [PasswordSheet.Purpose.turnOn, .change, .turnOff, .export] {
+            let sheet = NSHostingView(rootView: PasswordSheet(purpose: purpose, protection: protection, onDone: {}, onCancel: {}))
+            sheet.frame.size = sheet.fittingSize
+            try save(sheet, "password-\(purpose.rawValue)")
+        }
+
+        let shortcut = HotKey(keyCode: 49, modifiers: HotKey.initial.modifiers)
+        check(settings.hotKey.label == "⌃⌥⇧Space" && shortcut.label == "⌥⇧Space", "ショートカットを記号で表す")
+        settings.hotKey = shortcut
+        settings.isPaused = true
+        let reopened = Settings(defaults: defaults, initialHotKey: .development)
+        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
+
+        let recorder = RecorderButton()
+        let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
+        recorderWindow.isReleasedWhenClosed = false
+        recorderWindow.contentView!.addSubview(recorder)
+        var suspended = false, recorded: [HotKey] = []
+        recorder.onStart = { suspended = true }
+        recorder.onEnd = { suspended = false }
+        recorder.onRecord = { recorded.append($0) }
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            recorder.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: recorderWindow.windowNumber,
+                                                    context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: code)!)
+        }
+        recorder.start()
+        check(suspended, "キーの入力待ちの間は、今のショートカットを止める")
+        press(53)
+        check(!suspended && recorded.isEmpty, "Esc で変えずにやめる")
+        recorder.start()
+        press(49, .shift)
+        check(suspended && recorded.isEmpty, "⇧ だけの組み合わせは受け付けない")
+        press(49, [.option, .shift])
+        check(!suspended && recorded == [shortcut], "押したキーを受け取る")
+        recorder.start()
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: recorderWindow)
+        check(!suspended, "入力待ちのまま離れても、ショートカットを元に戻す")
+
+        // コマンドの読み込み
+        let file = temp.appendingPathComponent("commands.json")
+        try Data(#"[{"title":"Safari","command":"open -a Safari https://example.com/"},{"title":"片付け","command":"cd ~/Downloads\nls -la | head \u202Etxt.exe"},{"title":""}]"#.utf8).write(to: file)
+        let count = try store.commands().count
+        guard case .preview(let preview) = FileTransfer.readCommands(file, for: store) else { return check(false, "コマンドのファイルを読む") }
+        check(try preview.new.map(\.title) == ["片付け"] && preview.notes.count == 2 && store.commands().count == count, "読んだだけでは登録しない")
+        let previewSheet = NSHostingView(rootView: CommandPreviewSheet(preview: preview, onRegister: {}, onCancel: {}))
+        previewSheet.frame.size = previewSheet.fittingSize
+        try save(previewSheet, "command-preview")
+        check(try FileTransfer.register(preview, in: store) == "1件のコマンドを登録しました" && store.commands().count == count + 1 && ran.count == 1,
+              "確認した後に登録し、実行はしない")
+        guard case .nothing = FileTransfer.readCommands(file, for: store) else { return check(false, "同じファイルは2回登録しない") }
+        try Data("{}".utf8).write(to: file)
+        guard case .nothing = FileTransfer.readCommands(file, for: store) else { return check(false, "形式の違うファイルは登録しない") }
+        check(try store.commands().count == count + 1, "登録済みのものや、形式の違うファイルは登録しない")
+
+        // 処理中
+        controller.isBusy = { true }
+        controller.begin(caller: nil)
+        type("clip")
+        enter()
+        check(controller.screen == .home && controller.message != nil, "暗号化の処理中は、スニペットと履歴を開かない")
+        controller.begin(caller: nil)
+        type("create com")
+        enter()
+        check(controller.screen == .editor, "処理中もコマンドは使える")
+        controller.close()
+
         let toast = Toast()
         toast.prepare(Launcher.message("Open report", .exitCode(127)))
         try save(toast.contentView, "toast")
     }
+}
+
+/// ファイルに保存しない設定
+private final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
 }
 #endif

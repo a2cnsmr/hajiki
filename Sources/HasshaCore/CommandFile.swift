@@ -25,6 +25,23 @@ public enum CommandFile {
         return result
     }
 
+    /// 読み込む前の確認に出す文字列。表示されない文字や、並びを逆に見せる文字を <U+202E> のように表す。
+    /// そのまま出すと、見えているものと違うコマンドを登録させられる
+    public static func visible(_ text: String) -> String {
+        var result = ""
+        for scalar in text.unicodeScalars {
+            let isHidden = switch scalar.properties.generalCategory {
+            case .control: scalar != "\n" && scalar != "\t"
+            // U+200D は絵文字をつなぐのに使う
+            case .format: scalar.value != 0x200D
+            case .lineSeparator, .paragraphSeparator, .privateUse, .unassigned: true
+            default: false
+            }
+            if isHidden { result += "<U+" + String(format: "%04X", scalar.value) + ">" } else { result.unicodeScalars.append(scalar) }
+        }
+        return result
+    }
+
     public static func write(_ commands: [Command]) throws -> Data {
         struct Item: Encodable {
             let title: String
