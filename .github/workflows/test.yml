@@ -1,0 +1,30 @@
+# PR ごとに、テスト、画面の確認、アプリのビルドを行う
+name: test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同じ PR に続けてプッシュした時は、古い方を止める（非公開リポジトリでは macOS の実行時間に上限があるため）
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Package.swift が macOS 26 以降を対象にしているので、macOS 26 の SDK がある環境でビルドする
+    runs-on: macos-26
+    # 画面の確認が止まったままになった時に、実行時間を使い切らない
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift test
+      # 見本のデータで画面を作り、キー操作の流れを確かめる。1つでも失敗すると止まる
+      - name: 画面の確認
+        run: |
+          swift build
+          .build/debug/Hassha --snapshot "$RUNNER_TEMP/snapshot"
+      # 配布はしない。アプリを組み立てて署名できるかを、使い捨ての証明書で確かめる
+      - run: scripts/build-app.sh
