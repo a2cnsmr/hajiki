@@ -281,8 +281,10 @@ enum DebugSnapshot {
         check(settings.hotKey.label == "⌃⌥⇧Space" && shortcut.label == "⌥⇧Space", "ショートカットを記号で表す")
         settings.hotKey = shortcut
         settings.isPaused = true
+        check(!settings.showsSize, "サイズ表示の初期値はオフ")
+        settings.showsSize = true
         let reopened = Settings(defaults: defaults, initialHotKey: .development)
-        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
+        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.showsSize && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
 
         let recorder = RecorderButton()
         let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
@@ -308,6 +310,32 @@ enum DebugSnapshot {
         recorder.start()
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: recorderWindow)
         check(!suspended, "入力待ちのまま離れても、ショートカットを元に戻す")
+
+        // ウィンドウサイズ表示
+        settings.showsSize = false
+        var sunpoRuns = false, askedCount = 0, answer = SizeDisplay.Answer.keepBoth
+        let display = SizeDisplay(settings: settings, isSunpoRunning: { sunpoRuns }, quitSunpo: { sunpoRuns = false },
+                                  ask: { askedCount += 1; return answer })
+        func turnOn() {
+            settings.showsSize = true
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        check(!display.isRunning, "オフの間は、マウスを監視しない")
+        turnOn()
+        check(display.isRunning && askedCount == 0, "オンにすると監視を始める")
+        settings.showsSize = false
+        check(!display.isRunning, "オフに戻すと監視を止める")
+        sunpoRuns = true
+        turnOn()
+        check(askedCount == 1 && display.isRunning && settings.showsSize && sunpoRuns, "sunpo が起動中なら知らせ、そのまま使うこともできる")
+        settings.showsSize = false
+        answer = .turnOff
+        turnOn()
+        check(askedCount == 2 && !display.isRunning && !settings.showsSize && sunpoRuns, "hassha の側をオフにできる")
+        answer = .quitSunpo
+        turnOn()
+        check(askedCount == 3 && display.isRunning && !sunpoRuns, "sunpo を終了して、hassha の側を使える")
+        settings.showsSize = false
 
         // コマンドの読み込み
         let file = temp.appendingPathComponent("commands.json")

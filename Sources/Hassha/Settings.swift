@@ -15,6 +15,10 @@ final class Settings: ObservableObject {
     @Published var isPaused: Bool {
         didSet { defaults.set(isPaused, forKey: "isPaused") }
     }
+    /// 他のアプリのウィンドウをリサイズしている間、サイズを表示する
+    @Published var showsSize: Bool {
+        didSet { defaults.set(showsSize, forKey: "showsSize") }
+    }
     var didExplainAccessibility: Bool {
         get { defaults.bool(forKey: "didExplainAccessibility") }
         set { defaults.set(newValue, forKey: "didExplainAccessibility") }
@@ -25,5 +29,6 @@ final class Settings: ObservableObject {
         hotKey = defaults.data(forKey: "hotKey").flatMap { try? JSONDecoder().decode(HotKey.self, from: $0) } ?? initialHotKey
         excludedApps = defaults.stringArray(forKey: "excludedApps") ?? []
         isPaused = defaults.bool(forKey: "isPaused")
+        showsSize = defaults.bool(forKey: "showsSize")
     }
 }

@@ -3,6 +3,8 @@ import HasshaCore
 
 /// utusi からの取り込みの案内と、同時に起動している時のお知らせ（SPEC 6.3）
 struct UtusiGuide {
+    static let utusi = OtherApp(bundleIDs: [UtusiImport.bundleID])
+
     let importer: UtusiImport
     let settings: Settings
     let focus: AppFocus
@@ -11,7 +13,7 @@ struct UtusiGuide {
     func offerImport() -> Bool {
         var problem: String?
         while importer.shouldOffer {
-            let isRunning = !Self.running.isEmpty
+            let isRunning = !Self.utusi.running.isEmpty
             let alert = NSAlert()
             alert.messageText = "utusi のデータを取り込みますか？"
             alert.informativeText = (problem.map { "⚠️ \($0)\n\n" } ?? "") + """
@@ -24,7 +26,7 @@ struct UtusiGuide {
             alert.addButton(withTitle: "hassha を終了")
             switch focus.run(alert) {
             case .alertFirstButtonReturn:
-                guard Self.quitUtusi() else {
+                guard Self.utusi.quit() else {
                     problem = "utusi を終了できませんでした。編集中の内容がないか確かめてください。"
                     continue
                 }
@@ -51,38 +53,12 @@ struct UtusiGuide {
     }
 
     func warnIfRunning() {
-        guard !Self.running.isEmpty else { return }
+        guard !Self.utusi.running.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = "utusi も起動しています"
         alert.informativeText = "同じコピーが両方の履歴に記録され、呼び出しのショートカットも重なることがあります。どちらか一方だけを使ってください。"
         alert.addButton(withTitle: "utusi を終了")
         alert.addButton(withTitle: "このまま使う")
-        if focus.run(alert) == .alertFirstButtonReturn { _ = Self.quitUtusi() }
-    }
-
-    private static var running: [NSRunningApplication] {
-        NSRunningApplication.runningApplications(withBundleIdentifier: UtusiImport.bundleID)
-    }
-
-    /// 普通の終了を頼み、5秒まで待つ。強制終了はしない
-    private static func quitUtusi() -> Bool {
-        running.forEach { $0.terminate() }
-        let limit = Date().addingTimeInterval(5)
-        while !running.isEmpty, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-        return running.isEmpty
-    }
-}
-
-/// アプリが後から起動したことを知らせる。
-/// 起動の通知（didLaunchApplicationNotification）は、utusi のようなメニューバーのアプリでは届かないので使わない
-final class LaunchWatcher {
-    private var observation: NSKeyValueObservation?
-
-    /// `onLaunch` はメインスレッドで呼ぶ
-    init(bundleID: String, onLaunch: @escaping () -> Void) {
-        observation = NSWorkspace.shared.observe(\.runningApplications, options: .new) { _, change in
-            guard change.kind == .insertion, change.newValue?.contains(where: { $0.bundleIdentifier == bundleID }) == true else { return }
-            DispatchQueue.main.async(execute: onLaunch)
-        }
+        if focus.run(alert) == .alertFirstButtonReturn { _ = Self.utusi.quit() }
     }
 }

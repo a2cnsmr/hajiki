@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var panel: PanelController!
     private var statusItem: NSStatusItem!
     private var utusiWatcher: LaunchWatcher?
+    private var sizeDisplay: SizeDisplay?
     private var isWarningUtusi = false
     private var unlockWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -59,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         warn()
         // ログイン時など、utusi が後から起動した時も知らせる
-        utusiWatcher = LaunchWatcher(bundleID: UtusiImport.bundleID, onLaunch: warn)
+        utusiWatcher = LaunchWatcher(UtusiGuide.utusi, onLaunch: warn)
+        sizeDisplay = SizeDisplay(settings: settings, focus: focus)
         if !settings.didExplainAccessibility, !Paster.isAllowed { explainAccessibility() }
         settings.didExplainAccessibility = true
         if !hasHotKey { warnHotKey() }
@@ -199,6 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add("パネルを開く（\(settings.hotKey.label)）", #selector(openPanel(_:)))
         if isLocked { add("スニペットと履歴のロックを解除…", #selector(unlock(_:))) }
         else { add(settings.isPaused ? "クリップボードの記録を再開" : "クリップボードの記録を一時停止", #selector(togglePause(_:))) }
+        add("ウィンドウサイズを表示", #selector(toggleSize(_:)))
+        menu.items.last?.state = settings.showsSize ? .on : .off
         if !Paster.isAllowed { add("自動ペーストを許可…", #selector(allowPaste(_:))) }
         menu.addItem(.separator())
         add("設定…", #selector(openSettings(_:)), key: ",")
@@ -207,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func unlock(_ sender: Any?) { showUnlock(then: nil) }
     @objc private func allowPaste(_ sender: Any?) { explainAccessibility() }
+    @objc private func toggleSize(_ sender: Any?) { settings.showsSize.toggle() }
     @objc private func togglePause(_ sender: Any?) {
         settings.isPaused.toggle()
         updateStatusIcon()
