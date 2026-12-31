@@ -17,10 +17,11 @@ final class AppFocus {
         previous.activate()
     }
 
-    /// 前面に出して確認を出し、閉じたら戻す
+    /// 前面に出して確認を出し、閉じたら戻す。設定画面などを使っている時は、そのまま続けられるよう戻さない
     func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let isInUse = NSApp.isActive && NSApp.keyWindow != nil
         take()
-        defer { giveBack() }
+        defer { if !isInUse { giveBack() } }
         return alert.runModal()
     }
 }

@@ -1,6 +1,15 @@
 {
-  "originHash" : "e3b4baa4b7d2671a0677a486ad29b07e25465bfcedf94d192fca335bc496e852",
+  "originHash" : "c1147a6f2a1ffcc9e105e84fc9434ff3b77f1bc9e018af6c4e8f02319b2561e4",
   "pins" : [
+    {
+      "identity" : "sunpo",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/a2cnsmr/sunpo.git",
+      "state" : {
+        "revision" : "6f34f28b070fef5a578d64d51484622cb53caf9e",
+        "version" : "0.4.0"
+      }
+    },
     {
       "identity" : "utusi",
       "kind" : "remoteSourceControl",

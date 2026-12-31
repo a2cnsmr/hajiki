@@ -32,6 +32,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             general
+            sizeDisplay
             excludedApps
             commands
             if protection.state == .locked { locked } else { snippetsAndHistory }
@@ -74,6 +75,13 @@ struct SettingsView: View {
             if let hotKeyMessage { note(hotKeyMessage) }
             Toggle("ログイン時に起動", isOn: Binding(get: { opensAtLogin }, set: setLogin))
             if let loginMessage { note(loginMessage) }
+        }
+    }
+
+    private var sizeDisplay: some View {
+        Section("ウィンドウサイズ表示") {
+            Toggle("リサイズ中にサイズを表示", isOn: $settings.showsSize)
+            note("他のアプリのウィンドウをマウスでリサイズしている間、枠とサイズを表示します。オフの間は、マウスの操作を監視しません")
         }
     }
 
