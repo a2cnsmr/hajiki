@@ -1,3 +1,13 @@
 .DS_Store
 .build/
 build/
+
+# 開発用の署名（使い捨て証明書）
+.signing/
+
+# クリップボード履歴が含まれうるデータ
+*.sqlite3
+*.sqlite3-*
+
+# 開発中に手元の utusi を参照する時のリンク（swift package edit）
+Packages/

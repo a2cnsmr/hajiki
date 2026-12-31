@@ -1,0 +1,15 @@
+{
+  "originHash" : "e3b4baa4b7d2671a0677a486ad29b07e25465bfcedf94d192fca335bc496e852",
+  "pins" : [
+    {
+      "identity" : "utusi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/a2cnsmr/utusi.git",
+      "state" : {
+        "revision" : "56c3fd774a20b4dfb4cdeb60116cc2d3ba8e3333",
+        "version" : "0.6.0"
+      }
+    }
+  ],
+  "version" : 3
+}

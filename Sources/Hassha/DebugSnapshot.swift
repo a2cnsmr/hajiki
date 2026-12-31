@@ -1,0 +1,378 @@
+#if DEBUG
+import AppKit
+import HasshaCore
+import SwiftUI
+import UtusiCore
+
+/// 開発用: `Hassha --snapshot <フォルダ>` で、見本のデータを入れた各画面を PNG にし、キー操作の流れを確かめる。
+/// 実際の保存先には触らず、アプリとコマンドの起動もペーストもしない
+enum DebugSnapshot {
+    static func run(to directory: URL) throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-snapshot-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try LauncherStore(directory: temp)
+        let apps = AppCatalog().apps()
+        var opened: [String] = [], ran: [String] = []
+        let snippets = try Store(directory: temp, databaseName: UtusiImport.snippetsDatabase)
+        let monitor = ClipboardMonitor(store: snippets, isPaused: { true }, excludedApps: { [] })
+        func makeController(_ snippets: Store) -> PanelController {
+            PanelController(store: store, snippets: snippets, monitor: monitor, catalog: AppCatalog(folders: []),
+                            openApp: { opened.append($0.fileName) }, runCommand: { ran.append($0.title) }, onPaste: { _ in })
+        }
+        let controller = makeController(snippets)
+        // 空の一覧で調べ終わるのを待ってから、見本を入れる
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        controller.show(apps: apps + [InstalledApp(url: URL(fileURLWithPath: "/Applications/Utilities/Safari.app"), name: "Safari")])
+
+        func save(_ view: NSView, _ name: String) throws {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            view.layoutSubtreeIfNeeded()
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent(name + ".png"))
+        }
+        let window = controller.panel, content = window.contentView!
+        func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = [], isRepeat: Bool = false) {
+            let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                     windowNumber: window.windowNumber, context: nil, characters: chars,
+                                     charactersIgnoringModifiers: chars, isARepeat: isRepeat, keyCode: code)!
+            if !(flags.contains(.command) && window.performKeyEquivalent(with: e)) { window.sendEvent(e) }
+        }
+        func type(_ text: String) {
+            (window.firstResponder as! NSTextView).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        let enter = { key(36, "\r") }, esc = { key(53, "\u{1b}") }, commandEnter = { key(36, "\r", .command) }
+        let commandDelete = { key(51, "\u{7f}", .command) }, down = { key(125, "\u{F701}", [.function, .numericPad]) }
+        func check(_ ok: Bool, _ what: String) {
+            print(ok ? "ok   \(what)" : "FAIL \(what)")
+            if !ok { exit(1) }
+        }
+        var titles: [String] { controller.rows.map {
+            switch $0 {
+            case .launch(let item): item.title
+            case .snippet(let snippet): snippet.name
+            case .history(let item): if case .text(let preview) = item.kind { preview } else { "画像" }
+            }
+        } }
+
+        controller.show(.home)
+        try save(content, "home")
+        check(titles.count == 5 && titles.first == "Search Snippets", "開いた直後は5項目だけを出す")
+        type("create com")
+        enter()
+        check(controller.screen == .editor, "絞り込んで Enter で登録画面を開く")
+        commandEnter()
+        check(controller.screen == .editor && controller.message == "タイトルを入力してください", "空のままでは保存しない")
+        type("Open report")
+        enter()
+        commandEnter()
+        check(controller.message == "コマンドラインを入力してください", "コマンドラインも必須")
+        type("open ~/report.pdf")
+        enter()
+        type("echo done")
+        check(controller.message == nil, "入力を始めると、案内を消す")
+        try save(content, "editor")
+        esc()
+        check(controller.confirmation != nil, "変更がある時の Esc は確認を出す")
+        esc()
+        check(controller.screen == .editor && controller.confirmation == nil, "確認をやめると編集に戻る")
+        commandEnter()
+        check(try controller.screen == .home && store.commands().map(\.commandLine) == ["open ~/report.pdf\necho done"], "⌘Enter で改行を含めて保存する")
+        check(titles.first == "Create Command", "使った機能が一番上に来る")
+
+        try store.addCommand(CommandEntry(title: "Safari", commandLine: "open -a Safari https://example.com/")!)
+        controller.show(.home)
+        type("safari")
+        try save(content, "home-typing")
+        check(titles.filter { $0 == "Safari" }.count == 3, "入力すると、アプリとコマンドも出す")
+        controller.show(.home)
+        type("calculator")
+        enter()
+        check(opened == ["Calculator"], "最初の画面から、英語名でアプリを起動する")
+        controller.show(.home)
+        check(titles.first == "Create Command" && titles.count == 5, "直接起動しても、Search Apps は上がらない")
+
+        type("search apps")
+        enter()
+        key(36, "\r", isRepeat: true)
+        check(controller.screen == .searchApps && opened.count == 1, "Enter を押し続けても、先頭のアプリを起動しない")
+        check(titles.count == apps.count + 3 && titles.first == apps.first { $0.fileName == "Calculator" }?.name, "使ったアプリが一番上に来る")
+        type("open report")
+        enter()
+        check(ran == ["Open report"], "コマンドを実行する")
+        controller.show(.searchApps)
+        check(titles.first == "Open report", "実行したコマンドが一番上に来る")
+        try save(content, "search-apps")
+
+        key(14, "e", .command)
+        check(controller.screen == .editor, "⌘E で編集する")
+        type("Renamed")
+        commandEnter()
+        check(controller.screen == .searchApps && titles.first == "Renamed", "名前を変えても、使った順は変わらない")
+        commandDelete()
+        try save(content, "delete")
+        check(try controller.confirmation != nil && store.commands().count == 2, "⌘⌫ は確認するまで削除しない")
+        controller.show(apps: apps)
+        check(controller.confirmation != nil, "確認の間にアプリの一覧が変わっても、確認を続ける")
+        enter()
+        check(try store.commands().map(\.title) == ["Safari"], "確認の Enter で削除する")
+        commandDelete()
+        check(controller.confirmation == nil && controller.message != nil, "アプリは削除できない")
+        type("見つからない名前")
+        try save(content, "empty")
+        enter()
+        check(opened.count == 1 && ran.count == 1, "候補がなければ何もしない")
+        esc()
+        check(controller.screen == .home, "Esc で最初の画面に戻る")
+        down()
+        down()
+        enter()
+        check(controller.screen == .snippets || controller.screen == .history || controller.screen == .searchApps, "↓ で項目を選ぶ")
+
+        // スニペット
+        controller.show(.home)
+        type("create sn")
+        enter()
+        check(controller.screen == .editor, "スニペットの登録画面を開く")
+        commandEnter()
+        check(controller.message == "名前を入力してください", "スニペットの名前は必須")
+        type("挨拶")
+        enter()
+        type("こんにちは。")
+        enter()
+        type("\"引用符\" -- そのまま")
+        try save(content, "snippet-editor")
+        commandEnter()
+        check(try snippets.snippets().map(\.body) == ["こんにちは。\n\"引用符\" -- そのまま"], "スニペットを保存する")
+        check(titles.first == "Create Snippet", "登録も、使った順に数える")
+        let used = try snippets.addSnippet(name: "んん 最近使ったもの", body: "git commit --amend --no-edit")
+        try snippets.markSnippetUsed(id: used)
+        type("search sn")
+        enter()
+        check(controller.screen == .snippets && titles == ["んん 最近使ったもの", "挨拶"], "スニペットを最近使った順に並べる")
+        try save(content, "snippets")
+        type("引用符")
+        check(titles == ["挨拶"], "本文でも検索できる")
+        key(14, "e", .command)
+        type("挨拶2")
+        commandEnter()
+        check(try controller.screen == .snippets && snippets.snippets(matching: "挨拶2").count == 1, "⌘E でスニペットを編集する")
+        commandDelete()
+        check(try controller.confirmation != nil && snippets.snippets().count == 2, "スニペットの削除も確認する")
+        enter()
+        check(try snippets.snippets().map(\.name) == ["挨拶2"], "確認の Enter でスニペットを削除する")
+
+        // 履歴
+        let image = NSImage(size: NSSize(width: 320, height: 120), flipped: false) { r in
+            NSGradient(starting: .systemTeal, ending: .systemPink)!.draw(in: r, angle: 20)
+            return true
+        }
+        controller.show(.history)
+        try save(content, "history-empty")
+        check(titles.isEmpty, "履歴がない時")
+        _ = try snippets.addText(TextClip(plain: "1行目\n  2行目"))
+        _ = try snippets.addImage(image.tiffRepresentation!)
+        _ = try snippets.addText(TextClip(plain: "https://example.com/"))
+        controller.show(.history)
+        try save(content, "history")
+        check(titles == ["https://example.com/", "画像", "1行目\n  2行目"], "履歴を新しい順に並べる")
+        down()
+        key(1, "s", .command)
+        check(controller.screen == .history && controller.message != nil, "画像はスニペットに登録できない")
+        type("行目")
+        key(1, "s", .command)
+        check(controller.screen == .editor, "⌘S で履歴からスニペットの登録に進む")
+        esc()
+        check(controller.screen == .history, "変更がなければ、確認なしで履歴に戻る")
+        commandDelete()
+        check(try snippets.history().count == 2, "⌘⌫ で履歴を1件削除する")
+        for _ in 1...3 { key(51, "\u{7f}", .command, isRepeat: true) }
+        check(try snippets.history().count == 2, "⌘⌫ を押し続けても、続けて削除しない")
+        controller.close()
+
+        // 操作していない間に、選んでいた項目が消える
+        for i in 1...50 { _ = try snippets.addText(TextClip(plain: "item \(i)")) }
+        controller.open(.clipboardHistory, caller: nil)
+        for _ in 1..<50 { down() }
+        check(controller.selectedRow?.id == controller.rows.last?.id && titles.last == "item 1", "一番古い履歴を選ぶ")
+        _ = try snippets.addText(TextClip(plain: "item 51"))
+        monitor.onChange()
+        try save(content, "selection-lost")
+        check(titles.first == "item 51" && controller.selectedRow == nil, "選んでいた履歴が押し出されたら、別の履歴を選ばない")
+        monitor.onChange()
+        enter()
+        check(controller.selectedRow == nil && controller.panel.isVisible, "選び直すまで Enter を無視する")
+        down()
+        check(controller.selectedRow?.id == controller.rows.first?.id, "↓ で選び直せる")
+        _ = try snippets.addText(TextClip(plain: "item 52"))
+        monitor.onChange()
+        check(controller.selectedRow?.id == controller.rows[1].id, "新しいコピーが入っても、選んでいた履歴を選び続ける")
+        controller.close()
+
+        let zed = InstalledApp(url: URL(fileURLWithPath: "/Applications/Zed.app"), name: "Zed")
+        let zedCommand = try store.addCommand(CommandEntry(title: "Zed", commandLine: "true")!)
+        // この Mac に入っているアプリに左右されないよう、固定の一覧を使う
+        for screen in [PanelController.Screen.home, .searchApps] {
+            controller.show(apps: [zed])
+            controller.show(screen)
+            type("zed")
+            if case .launch(.command)? = controller.selectedRow { down() }
+            check(controller.selectedRow?.id == LaunchItem.app(zed).id, "同じ名前のコマンドがあるアプリを選ぶ")
+            controller.show(apps: [])
+            enter()
+            check(titles == ["Zed"] && controller.selectedRow == nil && ran.count == 1, "選んでいたアプリが消えても、同じ名前のコマンドを実行しない")
+        }
+        try store.deleteCommand(zedCommand)
+        controller.show(apps: apps)
+        controller.close()
+
+        // ロック中
+        try snippets.protect(password: "correct horse battery")
+        let locked = try Store(directory: temp, databaseName: UtusiImport.snippetsDatabase)
+        let lockedController = makeController(locked)
+        var asked: [HomeItem] = []
+        // 最前面のアプリとは違うものを呼び出し元にして、引き継がれるかを見る
+        let caller = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first ?? .current
+        var handedOver: [NSRunningApplication?] = []
+        lockedController.onLocked = { asked.append($0); handedOver.append($1) }
+        for (screen, item) in [("search sn", HomeItem.searchSnippets), ("clip", .clipboardHistory), ("create sn", .createSnippet)] {
+            lockedController.begin(caller: caller)
+            (lockedController.panel.firstResponder as! NSTextView).insertText(screen, replacementRange: NSRange(location: NSNotFound, length: 0))
+            lockedController.panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                              windowNumber: lockedController.panel.windowNumber, context: nil, characters: "\r",
+                                                              charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+            check(asked.last == item && lockedController.screen == .home, "ロック中に \(item.title) を選ぶと、パスワードを求める")
+        }
+        check(handedOver.count == 3 && handedOver.allSatisfy { $0 == caller }, "ロックの解除に、最初の呼び出し元を引き継ぐ")
+        controller.begin(caller: handedOver[0])
+        check(controller.caller == caller, "解除後のペースト先は、最初の呼び出し元のまま")
+        controller.close()
+        lockedController.show(.searchApps)
+        check(lockedController.rows.count == 1, "ロック中もコマンドを使える")
+        lockedController.close()
+        let host = NSHostingView(rootView: UnlockView(protection: Protection(store: locked), onUnlock: {}, onLater: {}))
+        let unlockWindow = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.titled], backing: .buffered, defer: false)
+        unlockWindow.contentView = host
+        try save(host, "unlock")
+
+        // 設定
+        let defaults = MemoryDefaults()
+        let settings = Settings(defaults: defaults, initialHotKey: .development)
+        settings.excludedApps = ["com.apple.calculator", "com.example.missing"]
+        func settingsWindow(_ snippets: Store, _ protection: Protection) -> NSWindow {
+            let view = SettingsView(settings: settings, protection: protection, store: store, snippets: snippets, changeHotKey: { _ in true },
+                                    suspendHotKey: { _ in }, deleteAllHistory: {}, unlock: {}).frame(height: 1000)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: view)
+            return window
+        }
+        let protection = Protection(store: snippets)
+        try save(settingsWindow(snippets, protection).contentView!, "settings")
+        try save(settingsWindow(locked, Protection(store: locked)).contentView!, "settings-locked")
+        for purpose in [PasswordSheet.Purpose.turnOn, .change, .turnOff, .export] {
+            let sheet = NSHostingView(rootView: PasswordSheet(purpose: purpose, protection: protection, onDone: {}, onCancel: {}))
+            sheet.frame.size = sheet.fittingSize
+            try save(sheet, "password-\(purpose.rawValue)")
+        }
+
+        let shortcut = HotKey(keyCode: 49, modifiers: HotKey.initial.modifiers)
+        check(settings.hotKey.label == "⌃⌥⇧Space" && shortcut.label == "⌥⇧Space", "ショートカットを記号で表す")
+        settings.hotKey = shortcut
+        settings.isPaused = true
+        let reopened = Settings(defaults: defaults, initialHotKey: .development)
+        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
+
+        let recorder = RecorderButton()
+        let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
+        recorderWindow.isReleasedWhenClosed = false
+        recorderWindow.contentView!.addSubview(recorder)
+        var suspended = false, recorded: [HotKey] = []
+        recorder.onStart = { suspended = true }
+        recorder.onEnd = { suspended = false }
+        recorder.onRecord = { recorded.append($0) }
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            recorder.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: recorderWindow.windowNumber,
+                                                    context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: code)!)
+        }
+        recorder.start()
+        check(suspended, "キーの入力待ちの間は、今のショートカットを止める")
+        press(53)
+        check(!suspended && recorded.isEmpty, "Esc で変えずにやめる")
+        recorder.start()
+        press(49, .shift)
+        check(suspended && recorded.isEmpty, "⇧ だけの組み合わせは受け付けない")
+        press(49, [.option, .shift])
+        check(!suspended && recorded == [shortcut], "押したキーを受け取る")
+        recorder.start()
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: recorderWindow)
+        check(!suspended, "入力待ちのまま離れても、ショートカットを元に戻す")
+
+        // コマンドの読み込み
+        let file = temp.appendingPathComponent("commands.json")
+        try Data(#"[{"title":"Safari","command":"open -a Safari https://example.com/"},{"title":"片付け","command":"cd ~/Downloads\nls -la | head \u202Etxt.exe"},{"title":""}]"#.utf8).write(to: file)
+        let count = try store.commands().count
+        guard case .preview(let preview) = FileTransfer.readCommands(file, for: store) else { return check(false, "コマンドのファイルを読む") }
+        check(try preview.new.map(\.title) == ["片付け"] && preview.notes.count == 2 && store.commands().count == count, "読んだだけでは登録しない")
+        let previewSheet = NSHostingView(rootView: CommandPreviewSheet(preview: preview, onRegister: {}, onCancel: {}))
+        previewSheet.frame.size = previewSheet.fittingSize
+        try save(previewSheet, "command-preview")
+        check(try FileTransfer.register(preview, in: store) == "1件のコマンドを登録しました" && store.commands().count == count + 1 && ran.count == 1,
+              "確認した後に登録し、実行はしない")
+        guard case .nothing = FileTransfer.readCommands(file, for: store) else { return check(false, "同じファイルは2回登録しない") }
+        try Data("{}".utf8).write(to: file)
+        guard case .nothing = FileTransfer.readCommands(file, for: store) else { return check(false, "形式の違うファイルは登録しない") }
+        check(try store.commands().count == count + 1, "登録済みのものや、形式の違うファイルは登録しない")
+
+        // 設定を開く
+        var settingsOpened = 0
+        controller.onOpenSettings = { settingsOpened += 1 }
+        controller.open(nil, caller: nil)
+        key(43, ",", .command)
+        check(settingsOpened == 1 && !controller.panel.isVisible, "⌘, でパネルを閉じて設定を開く")
+        controller.open(.createCommand, caller: nil)
+        type("途中")
+        key(43, ",", .command)
+        check(settingsOpened == 1 && controller.confirmation != nil, "編集中の変更があれば、設定を開く前に確認する")
+        esc()
+        check(controller.screen == .editor && controller.panel.isVisible && settingsOpened == 1, "確認をやめると編集に戻り、設定は開かない")
+        key(43, ",", .command)
+        enter()
+        check(settingsOpened == 2 && !controller.panel.isVisible, "破棄すると設定を開く")
+
+        // 処理中
+        controller.isBusy = { true }
+        controller.begin(caller: nil)
+        type("clip")
+        enter()
+        check(controller.screen == .home && controller.message != nil, "暗号化の処理中は、スニペットと履歴を開かない")
+        controller.begin(caller: nil)
+        type("create com")
+        enter()
+        check(controller.screen == .editor, "処理中もコマンドは使える")
+        controller.close()
+
+        let failures: [(CommandRunner.Failure, String)] = [
+            (.couldNotStart, "シェルを起動できませんでした"), (.exitCode(127), "コマンドが見つかりません"), (.exitCode(3), "終了コード 3"), (.signal(9), "シグナル 9"),
+        ]
+        check(failures.allSatisfy { Launcher.message("Open report", $0).contains("Open report") && Launcher.message("Open report", $0).contains($1) },
+              "失敗したコマンドの名前と理由を知らせる")
+
+        let toast = Toast()
+        toast.prepare(Launcher.message("Open report", .exitCode(127)))
+        try save(toast.contentView, "toast")
+    }
+}
+
+/// ファイルに保存しない設定
+private final class MemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+}
+#endif
