@@ -43,6 +43,8 @@ final class WindowLayout: ObservableObject {
     private(set) var engine: LayoutEngine?
     /// madori に間取りがあり、hassha にまだない
     @Published private(set) var canImport = false
+    /// 後から取り込んで、間取りの保存先を作り直した時。前の保存先を見ている画面は閉じる
+    var onReplaceStore: () -> Void = {}
     private let settings: Settings
     private let hotKeys: HotKeyCenter
     private let file: URL
@@ -126,7 +128,12 @@ final class WindowLayout: ObservableObject {
     func importLater() {
         let wasRunning = isRunning
         engine?.stop()
-        if offerImport() { engine = nil }
+        // 取り込むと割り当てが変わるので、先にすべて外す。残すと、設定にないキーが動き続ける
+        suspendHotKeys(true)
+        if offerImport() {
+            engine = nil
+            onReplaceStore()
+        }
         refresh()
         guard wasRunning, settings.managesWindows else { return }
         if engine == nil { engine = makeEngine() }

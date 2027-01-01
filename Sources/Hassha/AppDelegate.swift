@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             importer: MadoriImport(destination: file), overlap: overlap,
             outside: .init(asksToImport: { [focus] in WindowLayout.askToImport($0, focus: focus) },
                            promptPermission: Permissions.prompt, toast: { [toast] in toast.show($0) }))
+        layout.onReplaceStore = { [weak self] in self?.layoutsWindow?.close() }
         windowLayout = layout
         windowMenu = WindowLayoutMenu(layout: layout, focus: focus, editLayouts: { [weak self] in self?.openLayouts() })
         // 始まるのを待ってから操作する

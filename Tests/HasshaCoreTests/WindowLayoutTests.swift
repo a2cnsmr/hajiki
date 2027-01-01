@@ -72,7 +72,10 @@ private let layout = MadoriCore.Layout(configurationKey: "key", displays: [], wi
 @Test(arguments: [
     ("hassha://window/restore", WindowURL.Action.restore, nil),
     ("HASSHA://window/force-pending", .forcePending, nil),
+    ("hassha://window/store", .store, nil),
+    ("hassha://window/store?scope=all", .store, "all"),
     ("hassha://window/store?scope=app", .store, "app"),
+    ("hassha://window/store?scope=window", .store, "window"),
 ])
 func windowURLsAreRead(text: String, action: WindowURL.Action, scope: String?) throws {
     let url = try #require(WindowURL(URL(string: text)!, scheme: "hassha"))
@@ -82,5 +85,9 @@ func windowURLsAreRead(text: String, action: WindowURL.Action, scope: String?) t
 @Test(arguments: [
     "hassha://restore", "hassha://window", "hassha://window/", "hassha://window/restore/x", "hassha://command/restore", "hassha://snippet/1",
     "hassha://window/run", "hassha://window/store?scope=apps", "madori://window/restore", "hassha-dev://window/restore",
+    // 範囲の書き間違い。すべてを保存する指定とみなさない
+    "hassha://window/store?", "hassha://window/store?scope", "hassha://window/store?scope=", "hassha://window/store?scop=app",
+    "hassha://window/store?Scope=app", "hassha://window/store?scope=app&scope=window", "hassha://window/store?scope=all&scope=app",
+    "hassha://window/store?scope=app&x=1", "hassha://window/store#app", "hassha://window/restore?scope=app",
 ])
 func otherURLsAreIgnored(text: String) { #expect(WindowURL(URL(string: text)!, scheme: "hassha") == nil) }

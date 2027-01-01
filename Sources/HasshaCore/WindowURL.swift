@@ -17,11 +17,15 @@ public struct WindowURL: Equatable, Sendable {
     public init?(_ url: URL, scheme: String) {
         guard url.scheme?.lowercased() == scheme, url.host()?.lowercased() == "window",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let action = Action(rawValue: String(parts.path.dropFirst())) else { return nil }
-        let scope = parts.queryItems?.first { $0.name == "scope" }?.value
-        // 書き間違えた時に、すべてのウィンドウを上書き保存しない
-        guard [nil, "all", "app", "window"].contains(scope) else { return nil }
+              let action = Action(rawValue: String(parts.path.dropFirst())), parts.fragment == nil else { return nil }
         self.action = action
-        self.scope = scope
+        guard let items = parts.queryItems else {
+            scope = nil
+            return
+        }
+        // 書き間違いを「指定なし」とみなすと、すべてのウィンドウを上書き保存してしまう。上書きは取り消せない
+        guard action == .store, items.count == 1, items[0].name == "scope",
+              let value = items[0].value, ["all", "app", "window"].contains(value) else { return nil }
+        scope = value
     }
 }

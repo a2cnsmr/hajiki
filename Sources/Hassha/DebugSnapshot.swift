@@ -326,12 +326,27 @@ enum DebugSnapshot {
         layout.perform(.restore)
         layout.perform(.undo)
         check(toasts.count == 2, "復元や取り消しができない時は、理由を知らせる")
+        // madori には保存のキーがない。取り込んだ後に、前のキーが残らないことを見る
+        let saveKey = HotKey(keyCode: 109, modifiers: HotKey.development.modifiers)
+        func isFree(_ key: HotKey) -> Bool {
+            defer { hotKeys.unregister(id: 99) }
+            return hotKeys.register(key, id: 99) {}
+        }
+        check(layout.changeHotKey(.save, to: saveKey), "ショートカットを登録する（登録できない環境では、ここで止まる）")
+        check(!isFree(saveKey), "登録したキーは、ほかの操作に使えない")
+        var replaced = 0
+        layout.onReplaceStore = { replaced += 1 }
+        layout.importLater()
+        check(settings.windowHotKeys[.save] == saveKey && !isFree(saveKey) && layout.isRunning && replaced == 0, "取り込みをやめたら、前のショートカットのまま続ける")
         imports = true
         layout.importLater()
+        check(settings.windowHotKeys.isEmpty && isFree(saveKey), "取り込んで割り当てがなくなったショートカットは、動かない")
+        check(replaced == 1, "取り込んだら、前の間取りを見ている画面を閉じる")
         check(try layout.isRunning && !layout.canImport && layout.engine?.store.layouts == [Self.sampleLayout] && Data(contentsOf: madori) == original,
               "後から取り込める。madori のデータは変えない")
         let tileKey = HotKey(keyCode: 111, modifiers: HotKey.development.modifiers)
-        check(layout.changeHotKey(.tile, to: tileKey) && !layout.changeHotKey(.save, to: tileKey) && settings.windowHotKeys == [.tile: tileKey],
+        check(layout.changeHotKey(.tile, to: tileKey), "ショートカットを割り当てる")
+        check(!layout.changeHotKey(.save, to: tileKey) && settings.windowHotKeys == [.tile: tileKey],
               "ほかの操作と同じショートカットは登録しない")
         settings.windowExcludedApps = ["com.apple.finder"]
         try save(settingsWindow(snippets, protection).contentView!, "settings-windows")
