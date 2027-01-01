@@ -61,6 +61,15 @@ enum DebugSnapshot {
             print(ok ? "ok   \(what)" : "FAIL \(what)")
             if !ok { exit(1) }
         }
+        /// `DispatchQueue.main.async` で先に頼まれた処理が、すべて終わるまで待つ。
+        /// 決まった時間だけ待つと、遅い環境では始まる前に進んでしまう
+        func finishQueued() {
+            var isDone = false
+            DispatchQueue.main.async { isDone = true }
+            let limit = Date().addingTimeInterval(10)
+            while !isDone, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            check(isDone, "頼んだ処理が終わる")
+        }
         var titles: [String] { controller.rows.map {
             switch $0 {
             case .launch(let item): item.title
@@ -287,9 +296,7 @@ enum DebugSnapshot {
             outside: .init(asksToImport: { _ in importAsked += 1; return imports }, promptPermission: { prompted += 1 }, toast: { toasts.append($0) }))
         func switchWindows(_ isOn: Bool) {
             settings.managesWindows = isOn
-            // 遅い環境でも、始まるまで待つ
-            let limit = Date().addingTimeInterval(5)
-            repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while layout.isRunning != isOn && Date() < limit
+            finishQueued()
         }
         func settingsWindow(_ snippets: Store, _ protection: Protection) -> NSWindow {
             let view = SettingsView(settings: settings, protection: protection, windowLayout: layout, store: store, snippets: snippets, changeHotKey: { _ in true },
@@ -428,7 +435,7 @@ enum DebugSnapshot {
             quitOther: { sunpoRuns = false }, ask: { askedCount += 1; return answer }))
         func turnOn() {
             settings.showsSize = true
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            finishQueued()
         }
         check(!display.isRunning, "オフの間は、マウスを監視しない")
         turnOn()
