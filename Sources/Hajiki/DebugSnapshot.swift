@@ -2,6 +2,7 @@
 import AppKit
 @testable import HajikiCore
 import MadoriCore
+import MadoriEngine
 import SwiftUI
 import UtusiCore
 
@@ -132,6 +133,23 @@ enum DebugSnapshot {
         type("Renamed")
         commandEnter()
         check(controller.screen == .searchApps && titles.first == "Renamed", "名前を変えても、使った順は変わらない")
+        // 読み直しだけが失敗した時。別の接続から表の名前を変えて、失敗させる
+        let database = try Database(path: temp.appendingPathComponent("launcher.sqlite3").path)
+        try database.run("ALTER TABLE commands RENAME TO hidden")
+        controller.show(.searchApps)
+        check(titles.count == apps.count + 1 && controller.message == "データを読み込めませんでした", "コマンドを読み込めなければ、前の候補を残さず、アプリだけを出す")
+        type("renamed")
+        enter()
+        check(ran.count == 1, "読み込めなかったコマンドは実行しない")
+        try database.run("ALTER TABLE hidden RENAME TO commands")
+        controller.show(.searchApps)
+        key(14, "e", .command)
+        try database.run("ALTER TABLE usage RENAME TO hidden")
+        commandEnter()
+        check(controller.message == "「Renamed」を保存しましたが、一覧を読み込めませんでした" && titles.first == "Renamed", "保存した後に一覧を読み込めなければ、両方を知らせる")
+        try database.run("ALTER TABLE hidden RENAME TO usage")
+        controller.show(.searchApps)
+        check(titles.first == "Renamed" && controller.message == nil, "読み込めるようになれば、元に戻る")
         commandDelete()
         try save(content, "delete")
         check(try controller.confirmation != nil && store.commands().count == 2, "⌘⌫ は確認するまで削除しない")
@@ -286,14 +304,14 @@ enum DebugSnapshot {
         let madori = temp.appendingPathComponent("madori.json"), layouts = temp.appendingPathComponent("layouts.json")
         let original = try LayoutFile(layouts: [Self.sampleLayout]).encode()
         try original.write(to: madori)
-        var madoriRuns = false, importAsked = 0, imports = false, overlapAsked = 0, prompted = 0, toasts: [String] = []
+        var madoriRuns = false, importAsked = 0, imports = false, overlapAsked = 0, prompted = 0, toasts: [String] = [], saveAsked: [URLSave.Target] = []
         let hotKeys = HotKeyCenter()
         let layout = WindowLayout(
             settings: settings, hotKeys: hotKeys, file: layouts, log: nil,
             importer: MadoriImport(source: madori, destination: layouts, settings: nil),
             overlap: OverlapWarning(isOn: { settings.managesWindows }, turnOff: { settings.managesWindows = false }, isOtherRunning: { madoriRuns },
                                     quitOther: { madoriRuns = false }, ask: { overlapAsked += 1; return .quitOther }),
-            outside: .init(asksToImport: { _ in importAsked += 1; return imports }, promptPermission: { prompted += 1 }, toast: { toasts.append($0) }))
+            outside: .init(asksToImport: { _ in importAsked += 1; return imports }, asksToSave: { saveAsked.append($0); return false }, promptPermission: { prompted += 1 }, toast: { toasts.append($0) }))
         func switchWindows(_ isOn: Bool) {
             settings.managesWindows = isOn
             finishQueued()
@@ -366,6 +384,14 @@ enum DebugSnapshot {
         check(layoutMenu.makeItem()?.submenu?.items.contains { $0.title == "すべてのウィンドウを保存" } == true, "オンの間は、メニューに操作を出す")
         check(layout.iconState == (layout.engine!.permission == .granted ? .normal : .attention), "許可がなければ、アイコンに丸印を付ける")
 
+        // URL からの操作。許可があれば尋ね、なければ尋ねずに理由を知らせる
+        let isPermitted = layout.engine!.permission == .granted
+        toasts = []
+        layout.perform(WindowURL(URL(string: "hajiki://window/store")!, scheme: "hajiki")!)
+        finishQueued()
+        check(isPermitted ? saveAsked == [.all] && toasts.isEmpty : saveAsked.isEmpty && toasts == ["権限がないため保存できません"],
+              "URL からは、確認せずに保存しない")
+
         // パネルからの操作
         var windowActions: [WindowAction] = []
         controller.windowActions = { layout.panelActions }
@@ -392,6 +418,31 @@ enum DebugSnapshot {
         switchWindows(false)
         check(layoutMenu.makeItem() == nil, "オフの間は、メニューに出さない")
         check(layout.iconState == .normal, "オフの間は、アイコンに丸印を付けない")
+
+        // URL からの保存
+        var targets: [URLSave.Target] = [], saved: [StoreScope] = [], allows = false, front: URLSave.App? = (42, "メモ")
+        let urlSave = URLSave(front: { front }, asks: {
+            targets.append($0)
+            front = nil // 確認を出すと、hajiki が前面になる
+            return allows
+        })
+        func requestSave(_ scope: String?) -> Bool { urlSave.request(scope: scope) { saved.append($0) } }
+        check(requestSave(nil) && requestSave("app"), "URL からの保存を受け付ける")
+        check(saved.isEmpty && urlSave.isAsking, "尋ねる前には保存しない")
+        finishQueued()
+        check(!urlSave.isAsking && targets == [.all] && saved.isEmpty, "一度に何件届いても1回だけ尋ね、断られたら保存しない")
+        allows = true
+        front = (42, "メモ")
+        check(requestSave("app"), "断った後も、次の保存を受け付ける")
+        finishQueued()
+        front = (43, "メール")
+        check(requestSave("window"), "ウィンドウ1枚の保存も受け付ける")
+        finishQueued()
+        let isRightTarget = if saved.count == 2, case .app(pid: 42) = saved[0], case .window(pid: 43) = saved[1] { true } else { false }
+        check(isRightTarget && targets.suffix(2) == [.app(name: "メモ"), .window(appName: "メール")], "許可したら、尋ねる前に作業中だったアプリを保存する")
+        front = nil
+        check(!requestSave("app") && targets.count == 3, "作業中のアプリが分からなければ、尋ねずに断る")
+        check(URLSave.makeAlert(.all).buttons.map(\.keyEquivalent) == ["", "\u{1b}"], "確認の Enter では保存しない")
 
         // メニューバーのアイコン
         var shown: [Data] = [], reducesMotion = false

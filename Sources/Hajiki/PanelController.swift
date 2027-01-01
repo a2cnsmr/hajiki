@@ -200,14 +200,19 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         panel.makeFirstResponder(field)
     }
 
+    private static let loadFailure = "データを読み込めませんでした"
+
     private func loadContents() {
         contents.windowActions = windowActions()
         do {
             contents.commands = try store.commands()
-            contents.usage = try store.usage()
         } catch {
-            message = "データを読み込めませんでした"
+            // 前の内容を残すと、変更する前や削除したはずのコマンドを実行できてしまう
+            contents.commands = []
+            message = Self.loadFailure
         }
+        // 並び順だけの情報なので、失敗したら前のものを使う
+        do { contents.usage = try store.usage() } catch { message = Self.loadFailure }
     }
 
     /// `keepSelection` は、操作していない間に一覧が変わった時に使う。選んでいた項目が消えたら、選択を外す。
@@ -226,7 +231,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             }
         } catch {
             rows = []
-            message = "データを読み込めませんでした"
+            message = Self.loadFailure
         }
         table.reloadData()
         if let index = keepsSelection ? rows.firstIndex(where: { $0.id == selected }) : rows.indices.first {
@@ -428,7 +433,8 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
                 else { try snippets.addSnippet(name: title, body: body) }
             }
             show(draft.returnTo)
-            say("「\(title.prefix(20))」を保存しました")
+            // 一覧を読み直せなかったことを、保存の知らせで隠さない
+            say("「\(title.prefix(20))」を保存しました" + (message == nil ? "" : "が、一覧を読み込めませんでした"))
         } catch {
             say("保存できませんでした")
         }

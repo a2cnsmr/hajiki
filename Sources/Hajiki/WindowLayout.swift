@@ -35,6 +35,8 @@ final class WindowLayout: ObservableObject {
     struct Outside {
         /// madori から取り込むか尋ねる。引数は、前の回に失敗した理由
         var asksToImport: (_ problem: String?) -> Bool
+        /// URL から頼まれた保存をしてよいか尋ねる
+        var asksToSave: (URLSave.Target) -> Bool
         var promptPermission: () -> Void
         var toast: (String) -> Void
     }
@@ -52,6 +54,7 @@ final class WindowLayout: ObservableObject {
     private let importer: MadoriImport
     private let outside: Outside
     private let overlap: OverlapWarning
+    private let urlSave: URLSave
     private var subscription: AnyCancellable?
     private var isStarting = false
     private var didToast = false
@@ -65,6 +68,7 @@ final class WindowLayout: ObservableObject {
         self.importer = importer
         self.overlap = overlap
         self.outside = outside
+        urlSave = URLSave(asks: outside.asksToSave)
         // 今の設定でも一度呼ばれるので、起動した時にもここで始まる
         subscription = settings.$managesWindows.removeDuplicates().sink { [weak self] isOn in
             guard let self else { return }
@@ -74,6 +78,8 @@ final class WindowLayout: ObservableObject {
         }
     }
 
+    /// URL からの保存を尋ねている。閉じた時に元のアプリへ戻る
+    var isAskingToSave: Bool { urlSave.isAsking }
     var isRunning: Bool { engine?.isRunning == true }
     /// Space を切り替えて戻している。その間はパネルを新しく開かず、ペーストはコピーだけにする
     var isSwitchingSpaces: Bool { engine?.restorer.busy == true }
@@ -236,7 +242,12 @@ final class WindowLayout: ObservableObject {
 
     func perform(_ url: WindowURL) {
         if let action = WindowAction(rawValue: url.action.rawValue) { return perform(action) }
-        perform { _ = $0.perform(url.action.rawValue, scope: url.scope) }
+        // 権限がない時は保存されないので、尋ねずに、その理由を知らせる
+        guard url.action == .store, isRunning, engine?.permission == .granted else {
+            return perform { _ = $0.perform(url.action.rawValue, scope: url.scope) }
+        }
+        let isAccepted = urlSave.request(scope: url.scope) { [weak self] scope in self?.perform { $0.save(scope) } }
+        if !isAccepted { outside.toast("作業中のアプリが分からないため、保存できませんでした") }
     }
 
     /// madori では、間取りがない時などの理由をメニューにだけ出す。

@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             log: URL.libraryDirectory.appendingPathComponent("Logs/\(directory.lastPathComponent)/windows.log"),
             importer: MadoriImport(destination: file), overlap: overlap,
             outside: .init(asksToImport: { [focus] in WindowLayout.askToImport($0, focus: focus) },
+                           asksToSave: { [focus] in focus.run(URLSave.makeAlert($0)) == .alertFirstButtonReturn },
                            promptPermission: Permissions.prompt, toast: { [toast] in toast.show($0) }))
         layout.onReplaceStore = { [weak self] in self?.layoutsWindow?.close() }
         windowLayout = layout
@@ -127,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// 開発版は `hajiki-dev://`
     private func open(_ url: URL) {
+        defer { if windowLayout?.isAskingToSave != true { focus.giveBackAfterURL() } }
         guard let request = WindowURL(url, scheme: Self.isRelease ? "hajiki" : "hajiki-dev") else { return }
         windowLayout?.perform(request)
     }
