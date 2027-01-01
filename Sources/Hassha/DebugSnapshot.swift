@@ -287,7 +287,9 @@ enum DebugSnapshot {
             outside: .init(asksToImport: { _ in importAsked += 1; return imports }, promptPermission: { prompted += 1 }, toast: { toasts.append($0) }))
         func switchWindows(_ isOn: Bool) {
             settings.managesWindows = isOn
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            // 遅い環境でも、始まるまで待つ
+            let limit = Date().addingTimeInterval(5)
+            repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while layout.isRunning != isOn && Date() < limit
         }
         func settingsWindow(_ snippets: Store, _ protection: Protection) -> NSWindow {
             let view = SettingsView(settings: settings, protection: protection, windowLayout: layout, store: store, snippets: snippets, changeHotKey: { _ in true },
@@ -310,7 +312,10 @@ enum DebugSnapshot {
         layout.perform(.restore)
         check(toasts.count == 1 && layout.engine == nil, "オフの間に呼ばれたら、オフだと知らせるだけ")
         switchWindows(true)
-        check(importAsked == 1 && layout.isRunning && layout.canImport && !FileManager.default.fileExists(atPath: layouts.path), "初めてオンにした時に、取り込むか尋ねる")
+        check(layout.isRunning, "オンにすると始める")
+        check(importAsked == 1, "初めてオンにした時に、取り込むか尋ねる（\(importAsked)回）")
+        check(!FileManager.default.fileExists(atPath: layouts.path), "取り込まなければ、間取りを作らない")
+        check(layout.canImport, "取り込まなかった時は、後から取り込める")
         check(prompted == (Paster.isAllowed ? 0 : 1), "許可がなければ、macOS の案内を出す")
         switchWindows(false)
         check(!layout.isRunning && layout.panelActions.isEmpty, "オフにすると止める")
