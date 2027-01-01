@@ -77,6 +77,13 @@ final class WindowLayout: ObservableObject {
     var isRunning: Bool { engine?.isRunning == true }
     /// Space を切り替えて戻している。その間はパネルを新しく開かず、ペーストはコピーだけにする
     var isSwitchingSpaces: Bool { engine?.restorer.busy == true }
+    /// メニューバーのアイコン。動かす時と丸印を出す時は madori と同じ（SPEC 4.9）
+    var iconState: StatusIcon.State {
+        guard let engine else { return .normal }
+        // オフにした後も、切り替えた Space を元に戻し終えるまでは動かす
+        if engine.isRestoring { return .restoring }
+        return engine.isRunning && (!engine.restorer.pending.isEmpty || engine.permission != .granted) ? .attention : .normal
+    }
     /// パネルに出す操作
     var panelActions: [WindowAction] { isRunning ? WindowAction.allCases : [] }
 

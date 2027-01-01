@@ -18,9 +18,10 @@ case "$MODE" in all|build|sign) ;; *) echo "使い方: $0 [build|sign]" >&2; exi
 if [[ "$MODE" != sign ]]; then
   swift build -c release --product Hajiki
   rm -rf "$APP"
-  mkdir -p "$APP/Contents/MacOS"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp "$(swift build -c release --show-bin-path)/Hajiki" "$APP/Contents/MacOS/Hajiki"
   cp Resources/Info.plist "$APP/Contents/Info.plist"
+  cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 fi
 if [[ "$MODE" == build ]]; then echo "built (unsigned): $PWD/$APP"; exit 0; fi
 [[ -f Resources/release-cert.sha1 ]] || { echo "配布用の証明書をまだ作っていません（scripts/create-release-cert.sh）" >&2; exit 1; }

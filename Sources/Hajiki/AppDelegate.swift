@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import HajikiCore
 import MadoriEngine
 import SwiftUI
@@ -18,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var monitor: ClipboardMonitor!
     private var panel: PanelController!
     private var statusItem: NSStatusItem!
+    private lazy var statusIcon = StatusIcon { [weak self] in self?.statusItem.button?.image = $0 }
+    private var layoutChanges: AnyCancellable?
     private var utusiWatcher: LaunchWatcher?
     private var sizeDisplay: SizeDisplay?
     private var windowLayout: WindowLayout?
@@ -103,6 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                            promptPermission: Permissions.prompt, toast: { [toast] in toast.show($0) }))
         layout.onReplaceStore = { [weak self] in self?.layoutsWindow?.close() }
         windowLayout = layout
+        layoutChanges = layout.objectWillChange.sink { [weak self, weak layout] in
+            if let layout { self?.statusIcon.update(layout.iconState) }
+        }
         windowMenu = WindowLayoutMenu(layout: layout, focus: focus, editLayouts: { [weak self] in self?.openLayouts() })
         // 始まるのを待ってから操作する
         DispatchQueue.main.async { [weak self] in
@@ -269,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// 記録していない時は、薄く表示する
     private func updateStatusIcon() {
-        statusItem.button?.image = NSImage(systemSymbolName: "paperplane", accessibilityDescription: "hajiki")
+        statusIcon.update(windowLayout?.iconState ?? .normal)
         statusItem.button?.appearsDisabled = settings.isPaused || isLocked
     }
 
