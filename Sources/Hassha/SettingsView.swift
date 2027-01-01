@@ -1,5 +1,6 @@
 import AppKit
 import HasshaCore
+import MadoriEngine
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,6 +10,7 @@ import UtusiCore
 struct SettingsView: View {
     @ObservedObject var settings: Settings
     @ObservedObject var protection: Protection
+    @ObservedObject var windowLayout: WindowLayout
     let store: LauncherStore
     let snippets: Store
     /// 登録できたら true
@@ -20,6 +22,7 @@ struct SettingsView: View {
 
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var hotKeyMessage: String?
+    @State private var windowHotKeyMessage: String?
     @State private var loginMessage: String?
     @State private var commandMessage: String?
     @State private var protectionMessage: String?
@@ -33,7 +36,8 @@ struct SettingsView: View {
         Form {
             general
             sizeDisplay
-            excludedApps
+            windows
+            Section("クリップボードを記録しないアプリ") { appList($settings.excludedApps) }
             commands
             if protection.state == .locked { locked } else { snippetsAndHistory }
         }
@@ -69,7 +73,7 @@ struct SettingsView: View {
         Section {
             LabeledContent("呼び出しショートカット") {
                 HotKeyRecorder(hotKey: settings.hotKey, onStart: { suspendHotKey(true) },
-                               onEnd: { suspendHotKey(false) }, onRecord: record)
+                               onEnd: { suspendHotKey(false) }, onRecord: { hotKeyMessage = problem($0, changeHotKey) })
                     .frame(width: 190, height: 24)
             }
             if let hotKeyMessage { note(hotKeyMessage) }
@@ -85,20 +89,60 @@ struct SettingsView: View {
         }
     }
 
-    private var excludedApps: some View {
-        Section("クリップボードを記録しないアプリ") {
-            ForEach(settings.excludedApps, id: \.self) { id in
-                let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-                HStack {
-                    Image(nsImage: url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .application))
-                        .resizable().frame(width: 20, height: 20)
-                    Text(url.map { AppCatalog.name(of: $0) } ?? id)
-                    Spacer()
-                    Button("外す") { settings.excludedApps.removeAll { $0 == id } }
+    @ViewBuilder private var windows: some View {
+        Section("ウィンドウ配置") {
+            Toggle("ウィンドウの間取りを保存して復元", isOn: $settings.managesWindows)
+            note("保存と復元は、メニューバーの「ウィンドウ配置」から行います。間取りにはウィンドウのタイトルも残り、暗号化されません")
+            if settings.managesWindows {
+                if let message = windowLayout.engine?.permission.message {
+                    note("⚠️ " + message)
+                    Button("システム設定を開く…") {
+                        Permissions.prompt()
+                        Permissions.openSettings()
+                    }
                 }
+                if windowLayout.canImport { Button("madori から取り込む…", action: windowLayout.importLater) }
+                ForEach(WindowShortcut.allCases, id: \.self, content: hotKeyRow)
+                if let windowHotKeyMessage { note(windowHotKeyMessage) }
             }
-            Button("アプリを追加…", action: addApps)
         }
+        if settings.managesWindows {
+            Section("自動で復元する時") {
+                Toggle("モニターの接続、切断、解像度や配置の変更", isOn: $settings.autoOnDisplayChange)
+                Toggle("スリープからの復帰", isOn: $settings.autoOnWake)
+                Toggle("アプリの起動（現れたウィンドウを戻す）", isOn: $settings.autoOnAppLaunch)
+                Toggle("Space を自動で切り替えて戻す", isOn: $settings.autoSwitchSpaces)
+                note("Space の切り替えをオンにすると、表示していない Space のウィンドウも戻します。その間は画面が切り替わり、パネルを開けず、ペーストはコピーだけになります")
+            }
+            Section("配置を変えないアプリ") { appList($settings.windowExcludedApps) }
+        }
+    }
+
+    private func hotKeyRow(_ shortcut: WindowShortcut) -> some View {
+        LabeledContent(shortcut.title) {
+            HStack {
+                if settings.windowHotKeys[shortcut] != nil {
+                    Button("消去") { _ = windowLayout.changeHotKey(shortcut, to: nil) }
+                }
+                HotKeyRecorder(hotKey: settings.windowHotKeys[shortcut], onStart: { suspendHotKey(true) }, onEnd: { suspendHotKey(false) },
+                               onRecord: { windowHotKeyMessage = problem($0) { windowLayout.changeHotKey(shortcut, to: $0) } })
+                    .frame(width: 190, height: 24)
+            }
+        }
+    }
+
+    @ViewBuilder private func appList(_ apps: Binding<[String]>) -> some View {
+        ForEach(apps.wrappedValue, id: \.self) { id in
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            HStack {
+                Image(nsImage: url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .application))
+                    .resizable().frame(width: 20, height: 20)
+                Text(url.map { AppCatalog.name(of: $0) } ?? id)
+                Spacer()
+                Button("外す") { apps.wrappedValue.removeAll { $0 == id } }
+            }
+        }
+        Button("アプリを追加…") { addApps(to: apps) }
     }
 
     private var commands: some View {
@@ -173,14 +217,10 @@ struct SettingsView: View {
         }
     }
 
-    private func record(_ key: HotKey) {
-        if key.isUsedBySystem {
-            hotKeyMessage = "\(key.label) は macOS のショートカットで使われています。別のキーを選んでください"
-        } else if changeHotKey(key) {
-            hotKeyMessage = nil
-        } else {
-            hotKeyMessage = "\(key.label) は登録できませんでした。別のキーを選んでください"
-        }
+    /// ショートカットを変える。変えられなければ、その理由を返す
+    private func problem(_ key: HotKey, _ change: (HotKey) -> Bool) -> String? {
+        if key.isUsedBySystem { return "\(key.label) は macOS のショートカットで使われています。別のキーを選んでください" }
+        return change(key) ? nil : "\(key.label) は登録できませんでした。別のキーを選んでください"
     }
 
     private func setLogin(_ on: Bool) {
@@ -195,22 +235,23 @@ struct SettingsView: View {
         if status == .requiresApproval { loginMessage = "システム設定の「ログイン項目」で許可してください" }
     }
 
-    private func addApps() {
+    private func addApps(to apps: Binding<[String]>) {
         let open = NSOpenPanel()
         open.directoryURL = URL(fileURLWithPath: "/Applications")
         open.allowedContentTypes = [.application]
         open.allowsMultipleSelection = true
         open.prompt = "追加"
         guard open.runModal() == .OK else { return }
-        for id in open.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier }) where !settings.excludedApps.contains(id) {
-            settings.excludedApps.append(id)
+        for id in open.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier }) where !apps.wrappedValue.contains(id) {
+            apps.wrappedValue.append(id)
         }
     }
 }
 
 /// 押したキーをそのまま受け取るボタン
 struct HotKeyRecorder: NSViewRepresentable {
-    let hotKey: HotKey
+    /// 割り当てがなければ nil
+    let hotKey: HotKey?
     let onStart: () -> Void
     let onEnd: () -> Void
     let onRecord: (HotKey) -> Void
@@ -227,7 +268,7 @@ struct HotKeyRecorder: NSViewRepresentable {
 }
 
 final class RecorderButton: NSButton {
-    var hotKey = HotKey.initial
+    var hotKey: HotKey?
     var onStart: () -> Void = {}
     var onEnd: () -> Void = {}
     var onRecord: (HotKey) -> Void = { _ in }
@@ -244,7 +285,7 @@ final class RecorderButton: NSButton {
 
     override var acceptsFirstResponder: Bool { true }
 
-    func refresh() { title = isRecording ? "キーを押す（esc でやめる）" : hotKey.label }
+    func refresh() { title = isRecording ? "キーを押す（esc でやめる）" : hotKey?.label ?? "未設定" }
 
     @objc func start() {
         guard !isRecording, window?.makeFirstResponder(self) == true else { return }

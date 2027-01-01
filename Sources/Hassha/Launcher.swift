@@ -5,7 +5,9 @@ import UtusiCore
 /// アプリとコマンドを起動する。失敗した時と、ペーストできなかった時だけ知らせる（SPEC 4.3）
 final class Launcher {
     private let runner = CommandRunner()
-    private let toast = Toast()
+    private let toast: Toast
+
+    init(toast: Toast) { self.toast = toast }
 
     /// 起動中なら前面に出す
     func open(_ app: InstalledApp) {

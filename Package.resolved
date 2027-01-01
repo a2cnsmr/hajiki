@@ -1,6 +1,15 @@
 {
-  "originHash" : "c1147a6f2a1ffcc9e105e84fc9434ff3b77f1bc9e018af6c4e8f02319b2561e4",
+  "originHash" : "19ff9def26aaa9396c366bd3b44adb5579c41a89673c0b3c20011115581281b2",
   "pins" : [
+    {
+      "identity" : "madori",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/a2cnsmr/madori.git",
+      "state" : {
+        "revision" : "51a07d02df4c508558baf2d02688b036394084ae",
+        "version" : "0.7.0"
+      }
+    },
     {
       "identity" : "sunpo",
       "kind" : "remoteSourceControl",
