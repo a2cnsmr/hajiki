@@ -35,9 +35,6 @@ enum DebugSnapshot {
                             openApp: { opened.append($0.fileName) }, runCommand: { ran.append($0.title) }, onPaste: { _ in })
         }
         let controller = makeController(snippets)
-        // 空の一覧で調べ終わるのを待ってから、見本を入れる
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        controller.show(apps: apps + [InstalledApp(url: URL(fileURLWithPath: "/Applications/Utilities/Safari.app"), name: "Safari")])
 
         func save(_ view: NSView, _ name: String) throws {
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
@@ -71,6 +68,10 @@ enum DebugSnapshot {
             while !isDone, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
             check(isDone, "頼んだ処理が終わる")
         }
+        // 空の一覧で調べ終わるのを待ってから、見本を入れる。先に入れると、後から空の一覧で置き換わる
+        controller.scanning.sync {}
+        finishQueued()
+        controller.show(apps: apps + [InstalledApp(url: URL(fileURLWithPath: "/Applications/Utilities/Safari.app"), name: "Safari")])
         var titles: [String] { controller.rows.map {
             switch $0 {
             case .launch(let item): item.title
