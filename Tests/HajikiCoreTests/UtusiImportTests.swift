@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 import UtusiCore
-@testable import HasshaCore
+@testable import HajikiCore
 
 private let password = "correct horse battery"
 
@@ -15,7 +15,7 @@ private final class Fixture {
     let folder: TemporaryFolder
     var isRunning = false
     var source: URL { folder.url.appendingPathComponent("utusi") }
-    var destination: URL { folder.url.appendingPathComponent("hassha") }
+    var destination: URL { folder.url.appendingPathComponent("hajiki") }
     var sourceFile: URL { source.appendingPathComponent("utusi.sqlite3") }
 
     init(protected: Bool = false) throws {
@@ -95,7 +95,7 @@ private final class Fixture {
     var store: Store? = try f.open()
     #expect(!f.importer.shouldOffer)
     #expect(try f.importer.status() == .ready)
-    _ = try store?.addText(TextClip(plain: "hassha での最初のコピー"))
+    _ = try store?.addText(TextClip(plain: "hajiki での最初のコピー"))
     store = nil
     #expect(throws: UtusiImport.ImportError.notReady(.destinationHasData)) { try f.importer.run() }
     #expect(try f.open().history().count == 1)

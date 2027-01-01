@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 import MadoriEngine
 import SwiftUI
 import UtusiCore
@@ -7,7 +7,7 @@ import UtusiCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     /// 配布版。開発版は保存先とショートカットを分け、配布版や utusi と混ざらないようにする
-    private static let isRelease = Bundle.main.bundleIdentifier == "local.hassha.app"
+    private static let isRelease = Bundle.main.bundleIdentifier == "local.hajiki.app"
 
     private let hotKeys = HotKeyCenter()
     private let settings = Settings(initialHotKey: isRelease ? .initial : .development)
@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.mainMenu()
         let directory = URL.applicationSupportDirectory
-            .appendingPathComponent(Self.isRelease ? "hassha" : "hassha-dev", isDirectory: true)
+            .appendingPathComponent(Self.isRelease ? "hajiki" : "hajiki-dev", isDirectory: true)
         let guide = UtusiGuide(importer: UtusiImport(destination: directory), settings: settings, focus: focus)
         // 1件でも記録すると取り込めなくなるので、データを開く前に案内する
         guard guide.offerImport() else { return NSApp.terminate(nil) }
@@ -119,9 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if windowLayout == nil { waitingURLs += urls } else { urls.forEach(open) }
     }
 
-    /// 開発版は `hassha-dev://`
+    /// 開発版は `hajiki-dev://`
     private func open(_ url: URL) {
-        guard let request = WindowURL(url, scheme: Self.isRelease ? "hassha" : "hassha-dev") else { return }
+        guard let request = WindowURL(url, scheme: Self.isRelease ? "hajiki" : "hajiki-dev") else { return }
         windowLayout?.perform(request)
     }
 
@@ -137,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let view = UnlockView(protection: protection, onUnlock: { [weak self] in self?.didUnlock() },
                                   onLater: { [weak self] in self?.unlockWindow?.close() })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "hassha"
+            window.title = "hajiki"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -210,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 deleteAllHistory: { [weak self] in try self?.monitor.deleteAllHistory() },
                 unlock: { [weak self] in self?.showUnlock(then: nil) })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "hassha の設定"
+            window.title = "hajiki の設定"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -269,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// 記録していない時は、薄く表示する
     private func updateStatusIcon() {
-        statusItem.button?.image = NSImage(systemSymbolName: "paperplane", accessibilityDescription: "hassha")
+        statusItem.button?.image = NSImage(systemSymbolName: "paperplane", accessibilityDescription: "hajiki")
         statusItem.button?.appearsDisabled = settings.isPaused || isLocked
     }
 
@@ -288,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add("設定…", #selector(openSettings(_:)), key: ",")
         add("アップデートを確認…", #selector(checkForUpdates(_:)))
-        menu.addItem(withTitle: "hassha を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "hajiki を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     @objc private func unlock(_ sender: Any?) { showUnlock(then: nil) }
@@ -312,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let window = NSMenu(title: "ウインドウ")
         window.addItem(withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        for menu in [NSMenu(title: "hassha"), edit, window] {
+        for menu in [NSMenu(title: "hajiki"), edit, window] {
             let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu
             main.addItem(item)
@@ -326,8 +326,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let alert = NSAlert()
         alert.messageText = "自動でペーストするには、許可が必要です"
         alert.informativeText = """
-            hassha は、選んだ内容を作業中のアプリへペーストするために ⌘V を送ります。\
-            これには「アクセシビリティ」の許可が必要です。この許可は、hassha から実行するコマンドにも及びます。
+            hajiki は、選んだ内容を作業中のアプリへペーストするために ⌘V を送ります。\
+            これには「アクセシビリティ」の許可が必要です。この許可は、hajiki から実行するコマンドにも及びます。
 
             許可しない場合も、内容はコピーされるので、自分で ⌘V を押してペーストできます。
             """
@@ -353,9 +353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         alert.alertStyle = .critical
         alert.messageText = "データを開けませんでした"
         if case StoreError.newerSchema = error {
-            alert.informativeText = "新しいバージョンの hassha で作られたデータです。最新の hassha をお使いください。"
+            alert.informativeText = "新しいバージョンの hajiki で作られたデータです。最新の hajiki をお使いください。"
         } else {
-            alert.informativeText = "保存されているデータは変更していません。hassha を終了します。"
+            alert.informativeText = "保存されているデータは変更していません。hajiki を終了します。"
         }
         _ = focus.run(alert)
         NSApp.terminate(nil)

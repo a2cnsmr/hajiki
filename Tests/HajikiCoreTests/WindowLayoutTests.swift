@@ -1,10 +1,10 @@
 import Foundation
 import MadoriCore
 import Testing
-@testable import HasshaCore
+@testable import HajikiCore
 
 private struct Folder: ~Copyable {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-test-\(UUID().uuidString)")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hajiki-test-\(UUID().uuidString)")
     init() throws { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: url) }
     var source: URL { url.appendingPathComponent("madori.json") }
@@ -24,7 +24,7 @@ private let layout = MadoriCore.Layout(configurationKey: "key", displays: [], wi
     try original.write(to: folder.source)
     // 空のファイルができていても、間取りがなければ取り込める
     try LayoutFile().encode().write(to: folder.destination)
-    let name = "hassha-test-\(UUID().uuidString)"
+    let name = "hajiki-test-\(UUID().uuidString)"
     let settings = try #require(UserDefaults(suiteName: name))
     defer { settings.removePersistentDomain(forName: name) }
     settings.set(false, forKey: "autoOnWake")
@@ -70,24 +70,24 @@ private let layout = MadoriCore.Layout(configurationKey: "key", displays: [], wi
 }
 
 @Test(arguments: [
-    ("hassha://window/restore", WindowURL.Action.restore, nil),
-    ("HASSHA://window/force-pending", .forcePending, nil),
-    ("hassha://window/store", .store, nil),
-    ("hassha://window/store?scope=all", .store, "all"),
-    ("hassha://window/store?scope=app", .store, "app"),
-    ("hassha://window/store?scope=window", .store, "window"),
+    ("hajiki://window/restore", WindowURL.Action.restore, nil),
+    ("HAJIKI://window/force-pending", .forcePending, nil),
+    ("hajiki://window/store", .store, nil),
+    ("hajiki://window/store?scope=all", .store, "all"),
+    ("hajiki://window/store?scope=app", .store, "app"),
+    ("hajiki://window/store?scope=window", .store, "window"),
 ])
 func windowURLsAreRead(text: String, action: WindowURL.Action, scope: String?) throws {
-    let url = try #require(WindowURL(URL(string: text)!, scheme: "hassha"))
+    let url = try #require(WindowURL(URL(string: text)!, scheme: "hajiki"))
     #expect(url.action == action && url.scope == scope)
 }
 
 @Test(arguments: [
-    "hassha://restore", "hassha://window", "hassha://window/", "hassha://window/restore/x", "hassha://command/restore", "hassha://snippet/1",
-    "hassha://window/run", "hassha://window/store?scope=apps", "madori://window/restore", "hassha-dev://window/restore",
+    "hajiki://restore", "hajiki://window", "hajiki://window/", "hajiki://window/restore/x", "hajiki://command/restore", "hajiki://snippet/1",
+    "hajiki://window/run", "hajiki://window/store?scope=apps", "madori://window/restore", "hajiki-dev://window/restore",
     // 範囲の書き間違い。すべてを保存する指定とみなさない
-    "hassha://window/store?", "hassha://window/store?scope", "hassha://window/store?scope=", "hassha://window/store?scop=app",
-    "hassha://window/store?Scope=app", "hassha://window/store?scope=app&scope=window", "hassha://window/store?scope=all&scope=app",
-    "hassha://window/store?scope=app&x=1", "hassha://window/store#app", "hassha://window/restore?scope=app",
+    "hajiki://window/store?", "hajiki://window/store?scope", "hajiki://window/store?scope=", "hajiki://window/store?scop=app",
+    "hajiki://window/store?Scope=app", "hajiki://window/store?scope=app&scope=window", "hajiki://window/store?scope=all&scope=app",
+    "hajiki://window/store?scope=app&x=1", "hajiki://window/store#app", "hajiki://window/restore?scope=app",
 ])
-func otherURLsAreIgnored(text: String) { #expect(WindowURL(URL(string: text)!, scheme: "hassha") == nil) }
+func otherURLsAreIgnored(text: String) { #expect(WindowURL(URL(string: text)!, scheme: "hajiki") == nil) }

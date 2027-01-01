@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 import SwiftUI
 import UniformTypeIdentifiers
 import UtusiCore
@@ -39,7 +39,7 @@ enum FileTransfer {
             if contents.invalidCount > 0 { notes.append("登録できない\(contents.invalidCount)件は読み込みません（タイトルかコマンドラインがないなど）") }
             return .preview(CommandPreview(new: new, notes: notes))
         } catch is CommandFile.ReadError {
-            return .nothing("読み込めませんでした。hassha から書き出した JSON ファイルを選んでください")
+            return .nothing("読み込めませんでした。hajiki から書き出した JSON ファイルを選んでください")
         } catch {
             return .nothing("ファイルを読み込めませんでした")
         }
@@ -58,7 +58,7 @@ enum FileTransfer {
             let commands = try store.commands()
             guard !commands.isEmpty else { return "書き出すコマンドがありません" }
             let data = try CommandFile.write(commands)
-            let isSaved = try save(data, name: "hassha-commands",
+            let isSaved = try save(data, name: "hajiki-commands",
                                    message: "ファイルは暗号化されません。コマンドに書いたパスワードなども、そのまま残ります")
             return isSaved ? "\(commands.count)件のコマンドを書き出しました" : nil
         } catch {
@@ -112,7 +112,7 @@ enum FileTransfer {
         do {
             let snippets = try store.snippets(order: .name)
             guard !snippets.isEmpty else { return "書き出すスニペットがありません" }
-            let isSaved = try save(SnippetFile.write(snippets), name: "hassha-snippets",
+            let isSaved = try save(SnippetFile.write(snippets), name: "hajiki-snippets",
                                    message: "ファイルは暗号化されません。保管場所に注意してください")
             return isSaved ? "\(snippets.count)件のスニペットを書き出しました" : nil
         } catch {
@@ -175,8 +175,8 @@ struct CommandPreviewSheet: View {
             .border(.separator)
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(preview.notes + [
-                    "hassha に許可した権限（アクセシビリティなど）は、コマンドにも及びます",
-                    "時間の制限はなく、hassha を終了しても、権限を持ったまま動き続けます",
+                    "hajiki に許可した権限（アクセシビリティなど）は、コマンドにも及びます",
+                    "時間の制限はなく、hajiki を終了しても、権限を持ったまま動き続けます",
                 ], id: \.self) { Text("・" + $0).fixedSize(horizontal: false, vertical: true) }
             }
             .font(.callout).foregroundStyle(.secondary)

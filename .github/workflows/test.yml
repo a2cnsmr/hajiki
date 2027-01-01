@@ -25,6 +25,6 @@ jobs:
       - name: 画面の確認
         run: |
           swift build
-          .build/debug/Hassha --snapshot "$RUNNER_TEMP/snapshot"
+          .build/debug/Hajiki --snapshot "$RUNNER_TEMP/snapshot"
       # 配布はしない。アプリを組み立てて署名できるかを、使い捨ての証明書で確かめる
       - run: scripts/build-app.sh

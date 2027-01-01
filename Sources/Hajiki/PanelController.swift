@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import HasshaCore
+import HajikiCore
 import UtusiCore
 
 /// ショートカットで開くパネル（SPEC 4.1〜4.5）。操作は utusi に合わせる
@@ -58,7 +58,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     private let onPaste: (Paster.Outcome) -> Void
     private let inputSource = InputSourceSwitcher()
     /// アプリの一覧を調べる間も、画面を止めない
-    private let scanning = DispatchQueue(label: "hassha.apps", qos: .userInitiated)
+    private let scanning = DispatchQueue(label: "hajiki.apps", qos: .userInitiated)
 
     private let field = NSTextField()
     private let table = NSTableView()
@@ -586,7 +586,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     // MARK: 組み立て
 
     private func setUpPanel() {
-        panel.title = "hassha"
+        panel.title = "hajiki"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true

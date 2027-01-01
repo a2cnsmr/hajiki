@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 import UtusiCore
 
 /// アプリとコマンドを起動する。失敗した時と、ペーストできなかった時だけ知らせる（SPEC 4.3）

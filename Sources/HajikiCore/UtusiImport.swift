@@ -4,14 +4,14 @@ import UtusiCore
 /// utusi のデータの取り込み（SPEC 6.3）。元のデータには書き込まない。
 /// 取り込み先の `Store` を開く前、クリップボードの記録を始める前に使う
 public struct UtusiImport {
-    /// hassha での、スニペットと履歴のデータベースのファイル名
+    /// hajiki での、スニペットと履歴のデータベースのファイル名
     public static let snippetsDatabase = "snippets.sqlite3"
     public static let bundleID = "local.utusi.app"
 
     public enum Status: Equatable, Sendable {
         /// utusi のデータがない
         case notFound
-        /// hassha にスニペットか履歴がある。保護されていて中身が分からない時も含む
+        /// hajiki にスニペットか履歴がある。保護されていて中身が分からない時も含む
         case destinationHasData
         case utusiIsRunning
         case ready
@@ -42,7 +42,7 @@ public struct UtusiImport {
     /// テスト用: 画像を移した後、データベースを移す直前に呼ぶ
     var willCommit: () throws -> Void = {}
 
-    /// - Parameter destination: hassha のデータのフォルダ
+    /// - Parameter destination: hajiki のデータのフォルダ
     public init(destination: URL) {
         self.init(source: URL.applicationSupportDirectory.appendingPathComponent("utusi", isDirectory: true),
                   destination: destination, settings: UserDefaults(suiteName: Self.bundleID)) {

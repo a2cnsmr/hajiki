@@ -1,6 +1,6 @@
 #!/bin/zsh
-# hassha にコマンドとして登録して実行する。結果は spike/build/permission.txt に出す。
-# 実行したら20秒以内に hassha を終了すると、終了した後の動作も確かめられる
+# hajiki にコマンドとして登録して実行する。結果は spike/build/permission.txt に出す。
+# 実行したら20秒以内に hajiki を終了すると、終了した後の動作も確かめられる
 cd "${0:A:h}/../build"
 {
   date '+[%F %T]'

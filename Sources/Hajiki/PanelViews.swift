@@ -134,8 +134,8 @@ final class ItemEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     /// SPEC 4.3 の注意書き
     private static let commandNotes = """
         ・暗号化せずに保存します。パスワードや API キーは書かないでください
-        ・hassha に許可した権限（アクセシビリティなど）は、コマンドにも及びます
-        ・時間の制限はなく、hassha を終了しても、権限を持ったまま動き続けます
+        ・hajiki に許可した権限（アクセシビリティなど）は、コマンドにも及びます
+        ・時間の制限はなく、hajiki を終了しても、権限を持ったまま動き続けます
         """
 
     var onCancel: () -> Void = {}

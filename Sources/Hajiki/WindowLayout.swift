@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import HasshaCore
+import HajikiCore
 import MadoriEngine
 
 /// ウィンドウ配置の操作に割り当てるショートカット。初期値はどれもなし
@@ -41,7 +41,7 @@ final class WindowLayout: ObservableObject {
 
     /// 初めてオンにするまでは作らない。オフにしても、戻している途中のものを元に戻し終えるまで要るので残す
     private(set) var engine: LayoutEngine?
-    /// madori に間取りがあり、hassha にまだない
+    /// madori に間取りがあり、hajiki にまだない
     @Published private(set) var canImport = false
     /// 後から取り込んで、間取りの保存先を作り直した時。前の保存先を見ている画面は閉じる
     var onReplaceStore: () -> Void = {}
@@ -109,7 +109,7 @@ final class WindowLayout: ObservableObject {
     private func makeEngine() -> LayoutEngine {
         // ウィンドウのタイトルには、文書や相手の名前が入ることがあるので書かない
         if let log, Log.url == nil {
-            Log.configure(file: log, subsystem: Bundle.main.bundleIdentifier ?? "hassha", includesTitles: false)
+            Log.configure(file: log, subsystem: Bundle.main.bundleIdentifier ?? "hajiki", includesTitles: false)
         }
         let engine = LayoutEngine(settings: settings, file: file)
         engine.onToast = { [weak self] text, hasPending in
@@ -151,7 +151,7 @@ final class WindowLayout: ObservableObject {
             } catch MadoriImport.ImportError.newerFormat {
                 problem = "新しい版の madori で保存した間取りなので、取り込めません。"
             } catch MadoriImport.ImportError.destinationHasLayouts {
-                problem = "hassha に保存した間取りがあるので、取り込めません。"
+                problem = "hajiki に保存した間取りがあるので、取り込めません。"
             } catch {
                 problem = "取り込めませんでした。madori のデータは変わっていません。"
             }
@@ -233,7 +233,7 @@ final class WindowLayout: ObservableObject {
     }
 
     /// madori では、間取りがない時などの理由をメニューにだけ出す。
-    /// パネルやショートカットから呼んで何も起きないと分からないので、hassha では知らせる
+    /// パネルやショートカットから呼んで何も起きないと分からないので、hajiki では知らせる
     func perform(_ operation: (LayoutEngine) -> Void) {
         guard let engine, engine.isRunning else { return outside.toast("ウィンドウ配置はオフです。設定でオンにできます") }
         let before = engine.lastNotice?.time
@@ -250,7 +250,7 @@ extension WindowLayout {
         alert.informativeText = (problem.map { "⚠️ \($0)\n\n" } ?? "") + """
             保存した間取り、自動復元の設定、除外するアプリ、ショートカットを引き継ぎます。madori のデータは変わりません。
 
-            取り込まなくても、hassha で間取りを保存するまでは、後から設定画面で取り込めます。
+            取り込まなくても、hajiki で間取りを保存するまでは、後から設定画面で取り込めます。
             """
         alert.addButton(withTitle: problem == nil ? "取り込む" : "もう一度試す")
         alert.addButton(withTitle: "取り込まない")

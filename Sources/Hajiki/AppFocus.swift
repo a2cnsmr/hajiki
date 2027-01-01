@@ -1,6 +1,6 @@
 import AppKit
 
-/// 確認やパスワードの入力を出す時に hassha を前面にし、閉じたら直前のアプリに戻す
+/// 確認やパスワードの入力を出す時に hajiki を前面にし、閉じたら直前のアプリに戻す
 final class AppFocus {
     private var previous: NSRunningApplication?
 

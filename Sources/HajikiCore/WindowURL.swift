@@ -1,6 +1,6 @@
 import Foundation
 
-/// `hassha://window/restore` の形の URL（SPEC 4.6）。
+/// `hajiki://window/restore` の形の URL（SPEC 4.6）。
 /// 他のアプリや Web ページからも呼べるので、ここに書いたウィンドウ配置の操作だけを受け付ける
 public struct WindowURL: Equatable, Sendable {
     /// madori の URL と同じ名前

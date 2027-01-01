@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 import UtusiCore
 
 /// アップデートの確認（SPEC 6.4）。メニューから選んだ時だけ調べ、ダウンロードと置き換えは利用者に任せる
@@ -26,7 +26,7 @@ final class UpdateGuide {
             defer { isChecking = false }
             let message: Message
             do {
-                message = Self.message(for: .success(try await HasshaUpdate.check(current: current)), current: current)
+                message = Self.message(for: .success(try await HajikiUpdate.check(current: current)), current: current)
             } catch {
                 message = Self.message(for: .failure(error), current: current)
             }
@@ -41,7 +41,7 @@ final class UpdateGuide {
             return Message(title: "新しいバージョン \(latest.version) があります", text: """
                 \(current)
 
-                リリースのページから zip をダウンロードし、hassha を終了してから、「アプリケーション」の hassha を置き換えてください。
+                リリースのページから zip をダウンロードし、hajiki を終了してから、「アプリケーション」の hajiki を置き換えてください。
                 """, page: latest.pageURL)
         case .success(.upToDate(let latest)):
             return Message(title: "最新のバージョンです", text: "\(current)公開中の最新の正式版は \(latest.version) です。")

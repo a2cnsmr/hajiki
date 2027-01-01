@@ -29,8 +29,8 @@ if CommandLine.arguments.contains("--disclaim") {
 let owner = symbol("responsibility_get_pid_responsible_for_pid", as: ResponsiblePID.self).map { $0(getpid()) }
 var path = [CChar](repeating: 0, count: 4096)
 let name = owner.map { $0 == getpid() ? "自分自身" : proc_pidpath($0, &path, 4096) > 0 ? URL(fileURLWithPath: String(cString: path)).lastPathComponent : "なし（終了済み）" }
-let isRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "local.hassha.dev").isEmpty
+let isRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "local.hajiki.dev").isEmpty
 func mark(_ ok: Bool) -> String { ok ? "あり" : "なし" }
 print("\(label): アクセシビリティ=\(mark(AXIsProcessTrusted())) キー送信=\(mark(CGPreflightPostEventAccess())) "
     + "入力監視=\(mark(CGPreflightListenEventAccess())) 画面収録=\(mark(CGPreflightScreenCaptureAccess())) "
-    + "責任プロセス=\(name ?? "不明") hassha起動中=\(isRunning)")
+    + "責任プロセス=\(name ?? "不明") hajiki起動中=\(isRunning)")
