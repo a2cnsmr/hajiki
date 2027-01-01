@@ -364,6 +364,7 @@ enum DebugSnapshot {
         try save(layoutsView, "layouts")
         let layoutMenu = WindowLayoutMenu(layout: layout, focus: AppFocus(), editLayouts: {})
         check(layoutMenu.makeItem()?.submenu?.items.contains { $0.title == "すべてのウィンドウを保存" } == true, "オンの間は、メニューに操作を出す")
+        check(layout.iconState == (layout.engine!.permission == .granted ? .normal : .attention), "許可がなければ、アイコンに丸印を付ける")
 
         // パネルからの操作
         var windowActions: [WindowAction] = []
@@ -390,6 +391,44 @@ enum DebugSnapshot {
         controller.isSwitchingSpaces = { false }
         switchWindows(false)
         check(layoutMenu.makeItem() == nil, "オフの間は、メニューに出さない")
+        check(layout.iconState == .normal, "オフの間は、アイコンに丸印を付けない")
+
+        // メニューバーのアイコン
+        var shown: [Data] = [], reducesMotion = false
+        let icon = StatusIcon(reducesMotion: { reducesMotion }) { shown.append($0.tiffRepresentation!) }
+        /// 指定した枚数になるまで待つ
+        func waitForFrames(_ count: Int) {
+            let limit = Date().addingTimeInterval(10)
+            while shown.count < count, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        }
+        icon.update(.normal)
+        icon.update(.attention)
+        check(shown.count == 2 && shown[0] != shown[1], "確認が必要なら、アイコンに丸印を付ける")
+        shown = []
+        icon.update(.restoring)
+        waitForFrames(2)
+        icon.update(.restoring)
+        waitForFrames(4)
+        check(Set(shown.prefix(3)).count == 3 && shown.count >= 4 && shown[0] == shown[3], "復元中は、途中でまた知らせを受けても、続きから動かす")
+        icon.update(.normal)
+        shown = []
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        check(shown.isEmpty, "復元が終わったら、動きを止める")
+        reducesMotion = true
+        icon.update(.restoring)
+        waitForFrames(3)
+        check(shown.count >= 3 && Set(shown).count == 1, "「視差効果を減らす」がオンなら、動かさない")
+        icon.update(.normal)
+        let iconSheet = NSStackView(views: ([StatusImage.make(attention: false), StatusImage.make(attention: true), StatusImage.restoring(step: nil)]
+            + (0..<3).map { StatusImage.restoring(step: $0) }).map { image in
+                let view = NSImageView(image: image)
+                view.imageScaling = .scaleProportionallyUpOrDown
+                view.widthAnchor.constraint(equalToConstant: 72).isActive = true
+                view.heightAnchor.constraint(equalToConstant: 72).isActive = true
+                return view
+            })
+        iconSheet.frame = NSRect(x: 0, y: 0, width: 480, height: 90)
+        try save(iconSheet, "status-icon")
         controller.windowActions = { [] }
 
         let shortcut = HotKey(keyCode: 49, modifiers: HotKey.initial.modifiers)

@@ -44,9 +44,10 @@ fi
 swift build -c "$CONFIG" --product Hajiki
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Hajiki"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Hajiki"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string local.hajiki.dev "$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "hajiki dev" "$APP/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "hajiki dev" "$APP/Contents/Info.plist"
