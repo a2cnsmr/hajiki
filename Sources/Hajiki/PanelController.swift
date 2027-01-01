@@ -58,7 +58,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     private let onPaste: (Paster.Outcome) -> Void
     private let inputSource = InputSourceSwitcher()
     /// アプリの一覧を調べる間も、画面を止めない
-    private let scanning = DispatchQueue(label: "hajiki.apps", qos: .userInitiated)
+    let scanning = DispatchQueue(label: "hajiki.apps", qos: .userInitiated)
 
     private let field = NSTextField()
     private let table = NSTableView()
