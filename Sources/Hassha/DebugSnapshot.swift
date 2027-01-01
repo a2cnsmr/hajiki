@@ -504,6 +504,12 @@ enum DebugSnapshot {
         check(failures.allSatisfy { Launcher.message("Open report", $0).contains("Open report") && Launcher.message("Open report", $0).contains($1) },
               "失敗したコマンドの名前と理由を知らせる")
 
+        let latest = UtusiCore.LatestRelease.parse(Data(#"{"tag_name":"v0.2.0","html_url":"https://example.com/"}"#.utf8))!
+        func update(_ result: Result<UtusiCore.UpdateCheckResult, Error>) -> UpdateGuide.Message { UpdateGuide.message(for: result, current: "0.1.0") }
+        check(update(.success(.newer(latest))).page == latest.pageURL && update(.success(.newer(latest))).title.contains("0.2.0"), "新しい版があれば、リリースのページを案内する")
+        check(update(.success(.upToDate(latest))).page == nil && update(.success(.noRelease)).page == nil
+            && update(.failure(UtusiCore.UpdateCheckError.badResponse(status: 500))).isProblem, "新しい版がない時と、確認できない時は、ページを案内しない")
+
         let toast = Toast()
         toast.prepare(Launcher.message("Open report", .exitCode(127)))
         try save(toast.contentView, "toast")

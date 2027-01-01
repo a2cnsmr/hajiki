@@ -1,0 +1,42 @@
+# main への push ごとに、次のリリース PR を作成・更新する。
+# リリース PR をマージすると、タグ（vX.Y.Z）と GitHub Release が作られ、
+# 続けて release-zip.yml がアプリの zip を添付する。
+#
+# 非公開の間は動かさない。署名の鍵を承認制で守るしくみ（Environment の承認）が、公開リポジトリでしか使えないため。
+# 公開した直後は、手動で一度実行するとリリース PR ができる
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  zip:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release-zip.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    # Environment「release」の Secrets も、ここで渡さないと呼び出し先では空になる。
+    # 使うものだけを名前で渡す（値は、承認後に呼び出し先のジョブで Environment から入る）
+    secrets:
+      SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+      SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}

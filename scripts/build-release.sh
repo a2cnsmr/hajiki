@@ -1,0 +1,55 @@
+#!/bin/zsh
+# 配布版の build/release/hassha.app を作り、配布用の証明書で署名する。
+# GitHub Actions では環境変数 SIGNING_P12_BASE64 と SIGNING_P12_PASSWORD を使い、
+# 手元では .signing/release/ の証明書を使う。署名用のキーチェーンは終了時に消す
+#
+# 使い方:
+#   scripts/build-release.sh         # ビルドして署名する
+#   scripts/build-release.sh build   # ビルドだけ（秘密鍵は不要）
+#   scripts/build-release.sh sign    # ビルド済みのアプリに署名するだけ
+# GitHub Actions では build と sign を別のステップで動かし、ビルド中は秘密鍵がどこにもないようにする
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/sign.zsh
+APP=build/release/hassha.app
+MODE=${1:-all}
+case "$MODE" in all|build|sign) ;; *) echo "使い方: $0 [build|sign]" >&2; exit 1 ;; esac
+
+if [[ "$MODE" != sign ]]; then
+  swift build -c release --product Hassha
+  rm -rf "$APP"
+  mkdir -p "$APP/Contents/MacOS"
+  cp "$(swift build -c release --show-bin-path)/Hassha" "$APP/Contents/MacOS/Hassha"
+  cp Resources/Info.plist "$APP/Contents/Info.plist"
+fi
+if [[ "$MODE" == build ]]; then echo "built (unsigned): $PWD/$APP"; exit 0; fi
+[[ -f Resources/release-cert.sha1 ]] || { echo "配布用の証明書をまだ作っていません（scripts/create-release-cert.sh）" >&2; exit 1; }
+EXPECTED=$(<Resources/release-cert.sha1)
+[[ -d "$APP" ]] || { echo "$APP がありません。先に build を実行してください" >&2; exit 1; }
+
+# 以降で動かすコマンドに秘密情報を渡さない
+P12_BASE64=${SIGNING_P12_BASE64:-}; P12_PASSWORD=${SIGNING_P12_PASSWORD:-}
+unset SIGNING_P12_BASE64 SIGNING_P12_PASSWORD
+
+TMP=$(mktemp -d); KEYCHAIN="$TMP/release.keychain-db"
+cleanup() { security delete-keychain "$KEYCHAIN" 2>/dev/null || true; rm -rf "$TMP"; }
+trap cleanup EXIT
+if [[ -n "$P12_BASE64" ]]; then
+  (umask 077; print -rn -- "$P12_BASE64" | base64 -D > "$TMP/cert.p12")
+elif [[ -f .signing/release/hassha-release.p12 ]]; then
+  (umask 077; cp .signing/release/hassha-release.p12 "$TMP/cert.p12")
+  P12_PASSWORD=$(<.signing/release/password)
+else
+  echo "配布用の証明書がありません（SIGNING_P12_BASE64 または .signing/release/）" >&2
+  exit 1
+fi
+
+KEYCHAIN_PASSWORD=$(/usr/bin/openssl rand -hex 24)
+security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+security import "$TMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+# 指紋で指定するので、違う証明書が入っていればここで失敗する
+sign_app "$EXPECTED" "$KEYCHAIN" "$APP"
+codesign --verify --strict -R="identifier \"local.hassha.app\" and certificate leaf = H\"$EXPECTED\"" "$APP"
+echo "built: $PWD/$APP"
