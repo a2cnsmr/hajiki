@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 起動が終わる前に届いた URL
     private var waitingURLs: [URL] = []
     private let toast = Toast()
+    private lazy var updates = UpdateGuide(focus: focus)
     private var isWarningUtusi = false
     private var unlockWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -286,6 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !Paster.isAllowed { add("自動ペーストを許可…", #selector(allowPaste(_:))) }
         menu.addItem(.separator())
         add("設定…", #selector(openSettings(_:)), key: ",")
+        add("アップデートを確認…", #selector(checkForUpdates(_:)))
         menu.addItem(withTitle: "hassha を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
@@ -297,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         updateStatusIcon()
     }
 
+    @objc private func checkForUpdates(_ sender: Any?) { updates.check() }
     @objc private func openPanel(_ sender: Any?) { panel.open() }
 
     /// 入力欄で、編集のショートカットを使えるようにする
