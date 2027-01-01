@@ -40,6 +40,15 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     var onOpenSettings: () -> Void = {}
     /// 暗号化などの処理中か。その間にスニペットと履歴を読むと、終わるまで画面が止まる
     var isBusy: () -> Bool = { false }
+    /// Space を切り替えて、ウィンドウを戻しているか。その間は新しく開かず、ペーストはコピーだけにする。
+    /// 切り替わった先の、別のアプリに貼り付けないため
+    var isSwitchingSpaces: () -> Bool = { false }
+    /// 上の理由で開かなかった時
+    var onRefuseToOpen: () -> Void = {}
+    /// 今使えるウィンドウ配置の操作
+    var windowActions: () -> [WindowAction] = { [] }
+    /// パネルを閉じてから呼ぶ
+    var onWindowAction: (WindowAction) -> Void = { _ in }
     private let store: LauncherStore
     private let snippets: Store
     private let monitor: ClipboardMonitor
@@ -118,6 +127,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     /// ペーストする時に `caller` が最前面でなければ、コピーだけになる
     func open(_ item: HomeItem?, caller: NSRunningApplication?) {
         if panel.isVisible { return panel.makeKeyAndOrderFront(nil) }
+        if isSwitchingSpaces() { return onRefuseToOpen() }
         begin(caller: caller)
         scanApps()
         place()
@@ -191,6 +201,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
     }
 
     private func loadContents() {
+        contents.windowActions = windowActions()
         do {
             contents.commands = try store.commands()
             contents.usage = try store.usage()
@@ -249,6 +260,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         case (.snippets, _): "↩ ペースト　⌘E 編集　⌘⌫ 削除　\(back)"
         case (.history, _): monitor.notice ?? "↩ ペースト　⌘S スニペットに登録　⌘⌫ 削除　\(back)"
         case (_, .launch(.command)): "↩ 実行　⌘E 編集　⌘⌫ 削除　\(back)"
+        case (_, .launch(.window)): "↩ 実行　\(back)"
         case (_, .launch(.app)): "↩ 起動　\(back)"
         default: "↑↓ 選択　↩ 決定　⌘, 設定　\(back)"
         }
@@ -279,6 +291,9 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             markUsed(item)
             switch item {
             case .home(let home): enter(home)
+            case .window(let action):
+                close()
+                onWindowAction(action)
             case .app(let app):
                 close()
                 openApp(app)
@@ -326,7 +341,7 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
         let written = monitor.write(content)
         guard written.isComplete else { return say("クリップボードに書き込めませんでした。もう一度お試しください") }
         onWritten()
-        let target = caller
+        let target = isSwitchingSpaces() ? nil : caller
         close()
         Paster.paste(into: target, change: written.changeCount, done: onPaste)
     }
@@ -544,6 +559,13 @@ final class PanelController: NSObject, NSTextFieldDelegate, NSTableViewDataSourc
             case .createCommand: ("terminal", "コマンドを登録")
             }
             return PanelRow(icon: .symbol(symbol), title: home.title, detail: detail)
+        case .window(let action):
+            let (symbol, detail) = switch action {
+            case .restore: ("macwindow.on.rectangle", "ウィンドウを間取りどおりに戻す")
+            case .tile: ("rectangle.split.2x2", "ウィンドウをタイル状に並べる")
+            case .undo: ("arrow.uturn.backward", "直前の配置変更を取り消す")
+            }
+            return PanelRow(icon: .symbol(symbol), title: action.title, detail: detail)
         case .app(let app):
             // 同じ名前のアプリが複数ある時は、場所も出す
             let isUnique = contents.apps.filter { $0.name == app.name }.count == 1

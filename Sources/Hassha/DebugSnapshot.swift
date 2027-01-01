@@ -1,12 +1,25 @@
 #if DEBUG
 import AppKit
-import HasshaCore
+@testable import HasshaCore
+import MadoriCore
 import SwiftUI
 import UtusiCore
 
 /// 開発用: `Hassha --snapshot <フォルダ>` で、見本のデータを入れた各画面を PNG にし、キー操作の流れを確かめる。
 /// 実際の保存先には触らず、アプリとコマンドの起動もペーストもしない
+@MainActor
 enum DebugSnapshot {
+    private static let sampleLayout: MadoriCore.Layout = {
+        func window(_ app: String, _ title: String?, _ space: Int?, _ x: Double) -> StoredWindow {
+            StoredWindow(bundleID: "com.example.\(app)", appName: app, title: title, orderInApp: 0, display: 0,
+                         space: space.map { StoredSpace(index: $0, uuid: "space-\($0)") }, frame: Rect(x: x, y: 40, width: 720, height: 800), windowNumber: nil)
+        }
+        let size = Size(width: 1512, height: 982)
+        let screen = StoredDisplay(index: 0, kind: .builtin, size: size, spaceCount: 2, reference: DisplayReference(name: "Built-in", uuid: "1", pixelSize: size, scale: 2))
+        return MadoriCore.Layout(name: "自宅", configurationKey: "sample", displays: [screen],
+                                 windows: [window("メール", "受信", 1, 0), window("メモ", nil, 2, 720)], storedAt: Date(timeIntervalSince1970: 1_800_000_000))
+    }()
+
     static func run(to directory: URL) throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-snapshot-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -47,6 +60,15 @@ enum DebugSnapshot {
         func check(_ ok: Bool, _ what: String) {
             print(ok ? "ok   \(what)" : "FAIL \(what)")
             if !ok { exit(1) }
+        }
+        /// `DispatchQueue.main.async` で先に頼まれた処理が、すべて終わるまで待つ。
+        /// 決まった時間だけ待つと、遅い環境では始まる前に進んでしまう
+        func finishQueued() {
+            var isDone = false
+            DispatchQueue.main.async { isDone = true }
+            let limit = Date().addingTimeInterval(10)
+            while !isDone, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            check(isDone, "頼んだ処理が終わる")
         }
         var titles: [String] { controller.rows.map {
             switch $0 {
@@ -260,8 +282,24 @@ enum DebugSnapshot {
         let defaults = MemoryDefaults()
         let settings = Settings(defaults: defaults, initialHotKey: .development)
         settings.excludedApps = ["com.apple.calculator", "com.example.missing"]
+        // ウィンドウ配置。実際のウィンドウは動かさない
+        let madori = temp.appendingPathComponent("madori.json"), layouts = temp.appendingPathComponent("layouts.json")
+        let original = try LayoutFile(layouts: [Self.sampleLayout]).encode()
+        try original.write(to: madori)
+        var madoriRuns = false, importAsked = 0, imports = false, overlapAsked = 0, prompted = 0, toasts: [String] = []
+        let hotKeys = HotKeyCenter()
+        let layout = WindowLayout(
+            settings: settings, hotKeys: hotKeys, file: layouts, log: nil,
+            importer: MadoriImport(source: madori, destination: layouts, settings: nil),
+            overlap: OverlapWarning(isOn: { settings.managesWindows }, turnOff: { settings.managesWindows = false }, isOtherRunning: { madoriRuns },
+                                    quitOther: { madoriRuns = false }, ask: { overlapAsked += 1; return .quitOther }),
+            outside: .init(asksToImport: { _ in importAsked += 1; return imports }, promptPermission: { prompted += 1 }, toast: { toasts.append($0) }))
+        func switchWindows(_ isOn: Bool) {
+            settings.managesWindows = isOn
+            finishQueued()
+        }
         func settingsWindow(_ snippets: Store, _ protection: Protection) -> NSWindow {
-            let view = SettingsView(settings: settings, protection: protection, store: store, snippets: snippets, changeHotKey: { _ in true },
+            let view = SettingsView(settings: settings, protection: protection, windowLayout: layout, store: store, snippets: snippets, changeHotKey: { _ in true },
                                     suspendHotKey: { _ in }, deleteAllHistory: {}, unlock: {}).frame(height: 1000)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -277,6 +315,83 @@ enum DebugSnapshot {
             try save(sheet, "password-\(purpose.rawValue)")
         }
 
+        check(!settings.managesWindows && layout.engine == nil && layout.panelActions.isEmpty, "ウィンドウ配置の初期値はオフで、何も見張らない")
+        layout.perform(.restore)
+        check(toasts.count == 1 && layout.engine == nil, "オフの間に呼ばれたら、オフだと知らせるだけ")
+        switchWindows(true)
+        check(layout.isRunning, "オンにすると始める")
+        check(importAsked == 1, "初めてオンにした時に、取り込むか尋ねる（\(importAsked)回）")
+        check(!FileManager.default.fileExists(atPath: layouts.path), "取り込まなければ、間取りを作らない")
+        check(layout.canImport, "取り込まなかった時は、後から取り込める")
+        check(prompted == (Paster.isAllowed ? 0 : 1), "許可がなければ、macOS の案内を出す")
+        switchWindows(false)
+        check(!layout.isRunning && layout.panelActions.isEmpty, "オフにすると止める")
+        madoriRuns = true
+        switchWindows(true)
+        check(importAsked == 1 && overlapAsked == 1 && !madoriRuns && layout.isRunning, "2回目からは取り込みを尋ねず、madori が起動中なら知らせる")
+        toasts = []
+        layout.perform(.restore)
+        layout.perform(.undo)
+        check(toasts.count == 2, "復元や取り消しができない時は、理由を知らせる")
+        // madori には保存のキーがない。取り込んだ後に、前のキーが残らないことを見る
+        let saveKey = HotKey(keyCode: 109, modifiers: HotKey.development.modifiers)
+        func isFree(_ key: HotKey) -> Bool {
+            defer { hotKeys.unregister(id: 99) }
+            return hotKeys.register(key, id: 99) {}
+        }
+        check(layout.changeHotKey(.save, to: saveKey), "ショートカットを登録する（登録できない環境では、ここで止まる）")
+        check(!isFree(saveKey), "登録したキーは、ほかの操作に使えない")
+        var replaced = 0
+        layout.onReplaceStore = { replaced += 1 }
+        layout.importLater()
+        check(settings.windowHotKeys[.save] == saveKey && !isFree(saveKey) && layout.isRunning && replaced == 0, "取り込みをやめたら、前のショートカットのまま続ける")
+        imports = true
+        layout.importLater()
+        check(settings.windowHotKeys.isEmpty && isFree(saveKey), "取り込んで割り当てがなくなったショートカットは、動かない")
+        check(replaced == 1, "取り込んだら、前の間取りを見ている画面を閉じる")
+        check(try layout.isRunning && !layout.canImport && layout.engine?.store.layouts == [Self.sampleLayout] && Data(contentsOf: madori) == original,
+              "後から取り込める。madori のデータは変えない")
+        let tileKey = HotKey(keyCode: 111, modifiers: HotKey.development.modifiers)
+        check(layout.changeHotKey(.tile, to: tileKey), "ショートカットを割り当てる")
+        check(!layout.changeHotKey(.save, to: tileKey) && settings.windowHotKeys == [.tile: tileKey],
+              "ほかの操作と同じショートカットは登録しない")
+        settings.windowExcludedApps = ["com.apple.finder"]
+        try save(settingsWindow(snippets, protection).contentView!, "settings-windows")
+        let layoutsView = NSHostingView(rootView: LayoutsView(store: layout.engine!.store, currentKey: { "" }))
+        let layoutsWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        layoutsWindow.isReleasedWhenClosed = false
+        layoutsWindow.contentView = layoutsView
+        try save(layoutsView, "layouts")
+        let layoutMenu = WindowLayoutMenu(layout: layout, focus: AppFocus(), editLayouts: {})
+        check(layoutMenu.makeItem()?.submenu?.items.contains { $0.title == "すべてのウィンドウを保存" } == true, "オンの間は、メニューに操作を出す")
+
+        // パネルからの操作
+        var windowActions: [WindowAction] = []
+        controller.windowActions = { layout.panelActions }
+        controller.onWindowAction = { windowActions.append($0) }
+        controller.show(.home)
+        check(titles.count == 5, "ウィンドウ配置の操作は、入力するまで出さない")
+        type("window")
+        check(titles.starts(with: ["Restore Windows", "Tile Windows", "Undo Window Layout"]), "入力すると、ウィンドウ配置の操作も出す")
+        try save(content, "home-windows")
+        enter()
+        check(windowActions == [.restore] && !controller.panel.isVisible, "パネルを閉じてから、ウィンドウを復元する")
+        var refused = 0, switching = true
+        controller.isSwitchingSpaces = { switching }
+        controller.onRefuseToOpen = { refused += 1 }
+        controller.toggle()
+        check(refused == 1 && !controller.panel.isVisible, "Space を切り替えて戻している間は、パネルを開かない")
+        switching = false
+        controller.open(.createCommand, caller: nil)
+        switching = true
+        controller.open(nil, caller: nil)
+        check(controller.panel.isVisible && controller.screen == .editor && refused == 1, "すでに開いているパネルは閉じない")
+        controller.close()
+        controller.isSwitchingSpaces = { false }
+        switchWindows(false)
+        check(layoutMenu.makeItem() == nil, "オフの間は、メニューに出さない")
+        controller.windowActions = { [] }
+
         let shortcut = HotKey(keyCode: 49, modifiers: HotKey.initial.modifiers)
         check(settings.hotKey.label == "⌃⌥⇧Space" && shortcut.label == "⌥⇧Space", "ショートカットを記号で表す")
         settings.hotKey = shortcut
@@ -284,7 +399,8 @@ enum DebugSnapshot {
         check(!settings.showsSize, "サイズ表示の初期値はオフ")
         settings.showsSize = true
         let reopened = Settings(defaults: defaults, initialHotKey: .development)
-        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.showsSize && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
+        check(reopened.hotKey == shortcut && reopened.isPaused && reopened.showsSize && reopened.autoOnWake && !reopened.autoSwitchSpaces
+            && reopened.windowHotKeys == [.tile: tileKey] && reopened.excludedApps == settings.excludedApps, "設定を保存し、次の起動で読み込む")
 
         let recorder = RecorderButton()
         let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: false)
@@ -313,12 +429,13 @@ enum DebugSnapshot {
 
         // ウィンドウサイズ表示
         settings.showsSize = false
-        var sunpoRuns = false, askedCount = 0, answer = SizeDisplay.Answer.keepBoth
-        let display = SizeDisplay(settings: settings, isSunpoRunning: { sunpoRuns }, quitSunpo: { sunpoRuns = false },
-                                  ask: { askedCount += 1; return answer })
+        var sunpoRuns = false, askedCount = 0, answer = OverlapWarning.Answer.keepBoth
+        let display = SizeDisplay(settings: settings, overlap: OverlapWarning(
+            isOn: { settings.showsSize }, turnOff: { settings.showsSize = false }, isOtherRunning: { sunpoRuns },
+            quitOther: { sunpoRuns = false }, ask: { askedCount += 1; return answer }))
         func turnOn() {
             settings.showsSize = true
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            finishQueued()
         }
         check(!display.isRunning, "オフの間は、マウスを監視しない")
         turnOn()
@@ -332,7 +449,7 @@ enum DebugSnapshot {
         answer = .turnOff
         turnOn()
         check(askedCount == 2 && !display.isRunning && !settings.showsSize && sunpoRuns, "hassha の側をオフにできる")
-        answer = .quitSunpo
+        answer = .quitOther
         turnOn()
         check(askedCount == 3 && display.isRunning && !sunpoRuns, "sunpo を終了して、hassha の側を使える")
         settings.showsSize = false

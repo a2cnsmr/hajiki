@@ -1,8 +1,10 @@
 import AppKit
 import HasshaCore
+import MadoriEngine
 import SwiftUI
 import UtusiCore
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     /// 配布版。開発版は保存先とショートカットを分け、配布版や utusi と混ざらないようにする
     private static let isRelease = Bundle.main.bundleIdentifier == "local.hassha.app"
@@ -18,9 +20,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var statusItem: NSStatusItem!
     private var utusiWatcher: LaunchWatcher?
     private var sizeDisplay: SizeDisplay?
+    private var windowLayout: WindowLayout?
+    private var windowMenu: WindowLayoutMenu?
+    /// 起動が終わる前に届いた URL
+    private var waitingURLs: [URL] = []
+    private let toast = Toast()
     private var isWarningUtusi = false
     private var unlockWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var layoutsWindow: NSWindow?
     /// 設定画面から解除を始めた。終わったら設定画面に戻る
     private var unlocksForSettings = false
     /// 解除した後に進む画面と、最初にパネルを開いた時の呼び出し元
@@ -43,10 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         protection = Protection(store: snippets)
         monitor = ClipboardMonitor(store: snippets, isPaused: { [settings] in settings.isPaused },
                                    excludedApps: { [settings] in settings.excludedApps })
-        panel = PanelController(store: store, snippets: snippets, monitor: monitor, launcher: Launcher())
+        panel = PanelController(store: store, snippets: snippets, monitor: monitor, launcher: Launcher(toast: toast))
         panel.isBusy = { [protection] in protection!.isBusy }
         panel.onOpenSettings = { [weak self] in self?.openSettings(nil) }
         panel.onLocked = { [weak self] in self?.showUnlock(then: ($0, $1)) }
+        panel.isSwitchingSpaces = { [weak self] in self?.windowLayout?.isSwitchingSpaces == true }
+        panel.onRefuseToOpen = { [toast] in toast.show("ウィンドウを戻しています。終わってから、もう一度お試しください") }
+        panel.windowActions = { [weak self] in self?.windowLayout?.panelActions ?? [] }
+        panel.onWindowAction = { [weak self] in self?.windowLayout?.perform($0) }
         setUpStatusItem()
         let hasHotKey = register(settings.hotKey)
         if !isLocked { monitor.start() }
@@ -61,11 +73,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         warn()
         // ログイン時など、utusi が後から起動した時も知らせる
         utusiWatcher = LaunchWatcher(UtusiGuide.utusi, onLaunch: warn)
-        sizeDisplay = SizeDisplay(settings: settings, focus: focus)
+        setUpSizeDisplay()
+        setUpWindowLayout(directory)
         if !settings.didExplainAccessibility, !Paster.isAllowed { explainAccessibility() }
         settings.didExplainAccessibility = true
         if !hasHotKey { warnHotKey() }
         if isLocked { showUnlock(then: nil) }
+    }
+
+    private func setUpSizeDisplay() {
+        let overlap = OverlapWarning(SizeDisplay.sunpo, isOn: { [settings] in settings.showsSize }, turnOff: { [settings] in settings.showsSize = false }) { [focus] in
+            OverlapWarning.ask(focus, name: "Sunpo", problem: "ウィンドウをリサイズしている間、サイズが二重に表示されます。", feature: "サイズ表示")
+        }
+        sizeDisplay = SizeDisplay(settings: settings, overlap: overlap)
+    }
+
+    private func setUpWindowLayout(_ directory: URL) {
+        let overlap = OverlapWarning(WindowLayout.madori, isOn: { [settings] in settings.managesWindows },
+                                     turnOff: { [settings] in settings.managesWindows = false }) { [focus] in
+            OverlapWarning.ask(focus, name: "Madori", problem: "両方が自動で復元すると、ウィンドウを取り合います。同じショートカットも、両方で動きます。", feature: "ウィンドウ配置")
+        }
+        let file = directory.appendingPathComponent("layouts.json")
+        let layout = WindowLayout(
+            settings: settings, hotKeys: hotKeys, file: file,
+            log: URL.libraryDirectory.appendingPathComponent("Logs/\(directory.lastPathComponent)/windows.log"),
+            importer: MadoriImport(destination: file), overlap: overlap,
+            outside: .init(asksToImport: { [focus] in WindowLayout.askToImport($0, focus: focus) },
+                           promptPermission: Permissions.prompt, toast: { [toast] in toast.show($0) }))
+        layout.onReplaceStore = { [weak self] in self?.layoutsWindow?.close() }
+        windowLayout = layout
+        windowMenu = WindowLayoutMenu(layout: layout, focus: focus, editLayouts: { [weak self] in self?.openLayouts() })
+        // 始まるのを待ってから操作する
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let urls = waitingURLs
+            waitingURLs = []
+            urls.forEach(open)
+        }
+    }
+
+    // MARK: URL
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if windowLayout == nil { waitingURLs += urls } else { urls.forEach(open) }
+    }
+
+    /// 開発版は `hassha-dev://`
+    private func open(_ url: URL) {
+        guard let request = WindowURL(url, scheme: Self.isRelease ? "hassha" : "hassha-dev") else { return }
+        windowLayout?.perform(request)
     }
 
     // MARK: ロック
@@ -112,7 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             // キーの入力待ちのまま閉じても、ショートカットを元に戻す
             settingsWindow?.makeFirstResponder(nil)
             settingsWindow = nil
-            if let unlockWindow { return unlockWindow.makeKeyAndOrderFront(nil) }
+            if let next = unlockWindow ?? layoutsWindow { return next.makeKeyAndOrderFront(nil) }
+        } else if window === layoutsWindow {
+            layoutsWindow = nil
+            if let next = unlockWindow ?? settingsWindow { return next.makeKeyAndOrderFront(nil) }
         } else {
             return
         }
@@ -140,9 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // MARK: 設定
 
     @objc private func openSettings(_ sender: Any?) {
+        guard let windowLayout else { return }
+        windowLayout.refresh()
         if settingsWindow == nil {
             let view = SettingsView(
-                settings: settings, protection: protection, store: store, snippets: snippets,
+                settings: settings, protection: protection, windowLayout: windowLayout, store: store, snippets: snippets,
                 changeHotKey: { [weak self] in self?.changeHotKey($0) ?? false },
                 suspendHotKey: { [weak self] in self?.suspendHotKey($0) },
                 deleteAllHistory: { [weak self] in try self?.monitor.deleteAllHistory() },
@@ -157,6 +218,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         focus.take()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func openLayouts() {
+        guard let engine = windowLayout?.engine else { return }
+        if layoutsWindow == nil {
+            let view = LayoutsView(store: engine.store, currentKey: { engine.configurationKey })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "保存済みの間取り"
+            window.styleMask = [.titled, .closable, .resizable]
+            window.setContentSize(NSSize(width: 760, height: 560))
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            layoutsWindow = window
+        }
+        focus.take()
+        layoutsWindow?.makeKeyAndOrderFront(nil)
     }
 
     private func register(_ key: HotKey) -> Bool {
@@ -175,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func suspendHotKey(_ suspend: Bool) {
         if suspend { hotKeys.unregister(id: 1) } else { _ = register(settings.hotKey) }
+        windowLayout?.suspendHotKeys(suspend)
     }
 
     // MARK: メニュー
@@ -203,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         else { add(settings.isPaused ? "クリップボードの記録を再開" : "クリップボードの記録を一時停止", #selector(togglePause(_:))) }
         add("ウィンドウサイズを表示", #selector(toggleSize(_:)))
         menu.items.last?.state = settings.showsSize ? .on : .off
+        if let item = windowMenu?.makeItem() { menu.addItem(item) }
         if !Paster.isAllowed { add("自動ペーストを許可…", #selector(allowPaste(_:))) }
         menu.addItem(.separator())
         add("設定…", #selector(openSettings(_:)), key: ",")

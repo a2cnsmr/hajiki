@@ -43,6 +43,20 @@ public enum HomeItem: String, CaseIterable, Sendable {
     }
 }
 
+/// パネルから呼べるウィンドウ配置の操作（SPEC 4.6）。
+/// 取り消せない保存と、マウスを占有する「今すぐ戻す」は、誤って Enter を押さないようここには入れない
+public enum WindowAction: String, CaseIterable, Sendable {
+    case restore, tile, undo
+
+    public var title: String {
+        switch self {
+        case .restore: "Restore Windows"
+        case .tile: "Tile Windows"
+        case .undo: "Undo Window Layout"
+        }
+    }
+}
+
 /// インストールされているアプリ
 public struct InstalledApp: Hashable, Sendable {
     public let url: URL
@@ -61,6 +75,7 @@ public struct InstalledApp: Hashable, Sendable {
 /// パネルの一覧の1行
 public enum LaunchItem: Hashable, Identifiable, Sendable {
     case home(HomeItem)
+    case window(WindowAction)
     case app(InstalledApp)
     case command(Command)
 
@@ -68,6 +83,7 @@ public enum LaunchItem: Hashable, Identifiable, Sendable {
     public var id: String {
         switch self {
         case .home(let item): "home:\(item.rawValue)"
+        case .window(let action): "window:\(action.rawValue)"
         case .app(let app): "app:\(app.url.path)"
         case .command(let command): "command:\(command.id)"
         }
@@ -76,6 +92,7 @@ public enum LaunchItem: Hashable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .home(let item): item.title
+        case .window(let action): action.title
         case .app(let app): app.name
         case .command(let command): command.title
         }

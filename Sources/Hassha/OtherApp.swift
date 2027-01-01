@@ -31,3 +31,57 @@ final class LaunchWatcher {
         }
     }
 }
+
+/// 同じ機能を持つ元のアプリと同時に使っている時のお知らせ
+final class OverlapWarning {
+    enum Answer { case quitOther, turnOff, keepBoth }
+
+    private let isOn: () -> Bool
+    private let turnOff: () -> Void
+    private let isOtherRunning: () -> Bool
+    private let quitOther: () -> Void
+    private let ask: () -> Answer
+    private var watcher: LaunchWatcher?
+    private var isAsking = false
+
+    init(isOn: @escaping () -> Bool, turnOff: @escaping () -> Void, isOtherRunning: @escaping () -> Bool,
+         quitOther: @escaping () -> Void, ask: @escaping () -> Answer) {
+        self.isOn = isOn
+        self.turnOff = turnOff
+        self.isOtherRunning = isOtherRunning
+        self.quitOther = quitOther
+        self.ask = ask
+    }
+
+    /// ログイン時など、`app` が後から起動した時も知らせる
+    convenience init(_ app: OtherApp, isOn: @escaping () -> Bool, turnOff: @escaping () -> Void, ask: @escaping () -> Answer) {
+        self.init(isOn: isOn, turnOff: turnOff, isOtherRunning: { !app.running.isEmpty }, quitOther: { _ = app.quit() }, ask: ask)
+        watcher = LaunchWatcher(app) { [weak self] in self?.check() }
+    }
+
+    func check() {
+        // 知らせている間に相手が起動し直しても、重ねて出さない
+        guard isOn(), isOtherRunning(), !isAsking else { return }
+        isAsking = true
+        defer { isAsking = false }
+        switch ask() {
+        case .quitOther: quitOther()
+        case .turnOff: turnOff()
+        case .keepBoth: break
+        }
+    }
+
+    static func ask(_ focus: AppFocus, name: String, problem: String, feature: String) -> Answer {
+        let alert = NSAlert()
+        alert.messageText = "\(name) も起動しています"
+        alert.informativeText = "\(problem)どちらか一方だけを使ってください。"
+        alert.addButton(withTitle: "\(name) を終了")
+        alert.addButton(withTitle: "hassha の\(feature)をオフにする")
+        alert.addButton(withTitle: "このまま使う")
+        switch focus.run(alert) {
+        case .alertFirstButtonReturn: return .quitOther
+        case .alertSecondButtonReturn: return .turnOff
+        default: return .keepBoth
+        }
+    }
+}

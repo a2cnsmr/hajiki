@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 開発版の「hassha dev.app」を build/ に作る。保存先とショートカットは配布版と分ける。
+# 開発版の「hassha dev.app」を build/ に作る。保存先、ショートカット、URL の形は配布版と分ける。
 # 初回に開発専用の自己署名証明書を .signing/ に作り、以後は同じものを使う
 # （署名が変わると、アクセシビリティの許可をやり直すことになるため）。配布版の署名には使わない
 set -euo pipefail
@@ -50,6 +50,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.hassha.dev "$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "hassha dev" "$APP/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "hassha dev" "$APP/Contents/Info.plist"
+plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["hassha-dev"]' "$APP/Contents/Info.plist"
 security unlock-keychain -p "$(<"$SIGN/password")" "$KEYCHAIN"
 ID=$(/usr/bin/openssl x509 -in "$SIGN/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
 sign_app "$ID" "$KEYCHAIN" "$APP"
