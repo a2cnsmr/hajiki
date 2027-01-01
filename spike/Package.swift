@@ -3,7 +3,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "HasshaSpike",
+    name: "HajikiSpike",
     platforms: [.macOS("26.0")],
     dependencies: [.package(url: "https://github.com/a2cnsmr/utusi.git", .upToNextMinor(from: "0.5.0"))],
     targets: [

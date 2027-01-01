@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 配布版の build/release/hassha.app を作り、配布用の証明書で署名する。
+# 配布版の build/release/hajiki.app を作り、配布用の証明書で署名する。
 # GitHub Actions では環境変数 SIGNING_P12_BASE64 と SIGNING_P12_PASSWORD を使い、
 # 手元では .signing/release/ の証明書を使う。署名用のキーチェーンは終了時に消す
 #
@@ -11,15 +11,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/sign.zsh
-APP=build/release/hassha.app
+APP=build/release/hajiki.app
 MODE=${1:-all}
 case "$MODE" in all|build|sign) ;; *) echo "使い方: $0 [build|sign]" >&2; exit 1 ;; esac
 
 if [[ "$MODE" != sign ]]; then
-  swift build -c release --product Hassha
+  swift build -c release --product Hajiki
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS"
-  cp "$(swift build -c release --show-bin-path)/Hassha" "$APP/Contents/MacOS/Hassha"
+  cp "$(swift build -c release --show-bin-path)/Hajiki" "$APP/Contents/MacOS/Hajiki"
   cp Resources/Info.plist "$APP/Contents/Info.plist"
 fi
 if [[ "$MODE" == build ]]; then echo "built (unsigned): $PWD/$APP"; exit 0; fi
@@ -36,8 +36,8 @@ cleanup() { security delete-keychain "$KEYCHAIN" 2>/dev/null || true; rm -rf "$T
 trap cleanup EXIT
 if [[ -n "$P12_BASE64" ]]; then
   (umask 077; print -rn -- "$P12_BASE64" | base64 -D > "$TMP/cert.p12")
-elif [[ -f .signing/release/hassha-release.p12 ]]; then
-  (umask 077; cp .signing/release/hassha-release.p12 "$TMP/cert.p12")
+elif [[ -f .signing/release/hajiki-release.p12 ]]; then
+  (umask 077; cp .signing/release/hajiki-release.p12 "$TMP/cert.p12")
   P12_PASSWORD=$(<.signing/release/password)
 else
   echo "配布用の証明書がありません（SIGNING_P12_BASE64 または .signing/release/）" >&2
@@ -51,5 +51,5 @@ security import "$TMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/co
 security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
 # 指紋で指定するので、違う証明書が入っていればここで失敗する
 sign_app "$EXPECTED" "$KEYCHAIN" "$APP"
-codesign --verify --strict -R="identifier \"local.hassha.app\" and certificate leaf = H\"$EXPECTED\"" "$APP"
+codesign --verify --strict -R="identifier \"local.hajiki.app\" and certificate leaf = H\"$EXPECTED\"" "$APP"
 echo "built: $PWD/$APP"

@@ -1,4 +1,4 @@
-# リリースのタグからアプリをビルドし、hassha-x.y.z.zip を GitHub Release に添付する。
+# リリースのタグからアプリをビルドし、hajiki-x.y.z.zip を GitHub Release に添付する。
 # release-please.yml がリリースを作った直後に呼ぶ。失敗した時や作り直す時は、手動でタグを指定して実行する。
 # （GITHUB_TOKEN で作ったリリースは別のワークフローを起動しないため、release イベントでは動かさない）
 name: release-zip
@@ -80,14 +80,14 @@ jobs:
 
       - name: zip を作る
         run: |
-          ditto -c -k --norsrc --keepParent build/release/hassha.app "hassha-${VERSION}.zip"
-          shasum -a 256 "hassha-${VERSION}.zip" | tee sha256.txt
+          ditto -c -k --norsrc --keepParent build/release/hajiki.app "hajiki-${VERSION}.zip"
+          shasum -a 256 "hajiki-${VERSION}.zip" | tee sha256.txt
           echo "SHA256=$(cut -d ' ' -f 1 sha256.txt)" >> "$GITHUB_ENV"
 
       - name: リリースに添付する
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "hassha-${VERSION}.zip" --clobber
+        run: gh release upload "$TAG" "hajiki-${VERSION}.zip" --clobber
 
       - name: リリースノートにインストール手順と SHA-256 を追記する
         env:
@@ -99,10 +99,10 @@ jobs:
           cat >> notes.md <<NOTES
           <!-- release-zip -->
           ## インストール（Apple シリコンの Mac、macOS 26 以降）
-          1. \`hassha-${VERSION}.zip\` をダウンロードして展開し、\`hassha.app\` を「アプリケーション」に移す
+          1. \`hajiki-${VERSION}.zip\` をダウンロードして展開し、\`hajiki.app\` を「アプリケーション」に移す
           2. Apple の公証を受けていないため、初回はブロックされます。次のどちらかで開いてください
              - 一度開こうとした後、「システム設定」→「プライバシーとセキュリティ」→「このまま開く」
-             - ターミナルで \`xattr -dr com.apple.quarantine /Applications/hassha.app\`
+             - ターミナルで \`xattr -dr com.apple.quarantine /Applications/hajiki.app\`
 
           新しい版に更新するたびに、2 の手順が必要です。アクセシビリティの許可は、更新後も引き継がれます。
 

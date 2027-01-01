@@ -1,12 +1,12 @@
 #!/bin/zsh
-# 開発版の「hassha dev.app」を build/ に作る。保存先、ショートカット、URL の形は配布版と分ける。
+# 開発版の「hajiki dev.app」を build/ に作る。保存先、ショートカット、URL の形は配布版と分ける。
 # 初回に開発専用の自己署名証明書を .signing/ に作り、以後は同じものを使う
 # （署名が変わると、アクセシビリティの許可をやり直すことになるため）。配布版の署名には使わない
 set -euo pipefail
 cd "${0:A:h}/.."
 source scripts/sign.zsh
 CONFIG=${1:-release}
-APP="build/hassha dev.app"
+APP="build/hajiki dev.app"
 SIGN="$PWD/.signing"
 KEYCHAIN="$SIGN/dev.keychain-db"
 
@@ -22,7 +22,7 @@ distinguished_name = dn
 x509_extensions = ext
 prompt = no
 [dn]
-CN = hassha development
+CN = hajiki development
 [ext]
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
@@ -41,16 +41,16 @@ CNF
   touch "$SIGN/ready"
 fi
 
-swift build -c "$CONFIG" --product Hassha
-BIN="$(swift build -c "$CONFIG" --show-bin-path)/Hassha"
+swift build -c "$CONFIG" --product Hajiki
+BIN="$(swift build -c "$CONFIG" --show-bin-path)/Hajiki"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$BIN" "$APP/Contents/MacOS/Hassha"
+cp "$BIN" "$APP/Contents/MacOS/Hajiki"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-plutil -replace CFBundleIdentifier -string local.hassha.dev "$APP/Contents/Info.plist"
-plutil -replace CFBundleName -string "hassha dev" "$APP/Contents/Info.plist"
-plutil -replace CFBundleDisplayName -string "hassha dev" "$APP/Contents/Info.plist"
-plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["hassha-dev"]' "$APP/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string local.hajiki.dev "$APP/Contents/Info.plist"
+plutil -replace CFBundleName -string "hajiki dev" "$APP/Contents/Info.plist"
+plutil -replace CFBundleDisplayName -string "hajiki dev" "$APP/Contents/Info.plist"
+plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["hajiki-dev"]' "$APP/Contents/Info.plist"
 security unlock-keychain -p "$(<"$SIGN/password")" "$KEYCHAIN"
 ID=$(/usr/bin/openssl x509 -in "$SIGN/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
 sign_app "$ID" "$KEYCHAIN" "$APP"

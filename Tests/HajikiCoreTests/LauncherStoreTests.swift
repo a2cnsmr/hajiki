@@ -1,10 +1,10 @@
 import Foundation
 import Testing
 import UtusiCore
-@testable import HasshaCore
+@testable import HajikiCore
 
 final class TemporaryFolder {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-test-\(UUID().uuidString)", isDirectory: true)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hajiki-test-\(UUID().uuidString)", isDirectory: true)
     init() throws { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: url) }
 }

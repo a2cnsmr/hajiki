@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 import UtusiCore
-@testable import HasshaCore
+@testable import HajikiCore
 
 private func check(_ current: String?, tag: String = "v0.2.0", status: Int = 200, extra: String = "") async throws -> UpdateCheckResult {
-    try await HasshaUpdate.check(current: current) { request in
-        #expect(request.url?.absoluteString == "https://api.github.com/repos/a2cnsmr/hassha/releases/latest")
+    try await HajikiUpdate.check(current: current) { request in
+        #expect(request.url?.absoluteString == "https://api.github.com/repos/a2cnsmr/hajiki/releases/latest")
         return (Data(#"{"tag_name":"\#(tag)","html_url":"https://example.com/release"\#(extra)}"#.utf8), status)
     }
 }

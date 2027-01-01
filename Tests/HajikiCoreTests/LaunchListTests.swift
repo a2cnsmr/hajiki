@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HasshaCore
+@testable import HajikiCore
 
 private func app(_ fileName: String, _ name: String? = nil) -> InstalledApp {
     InstalledApp(url: URL(fileURLWithPath: "/Applications/\(fileName).app"), name: name ?? fileName)

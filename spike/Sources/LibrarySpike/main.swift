@@ -5,7 +5,7 @@ import SQLite3
 import UtusiCore
 
 let fm = FileManager.default
-let root = fm.temporaryDirectory.appendingPathComponent("hassha-spike-\(UUID().uuidString)", isDirectory: true)
+let root = fm.temporaryDirectory.appendingPathComponent("hajiki-spike-\(UUID().uuidString)", isDirectory: true)
 defer { try? fm.removeItem(at: root) }
 let password = "correct horse battery"
 var failures = 0
@@ -35,7 +35,7 @@ func migrate(from old: URL, to new: URL) throws -> Bool {
 
 for protected in [false, true] {
     let name = protected ? "保護あり" : "保護なし"
-    let old = root.appendingPathComponent("utusi-\(protected)"), new = root.appendingPathComponent("hassha-\(protected)")
+    let old = root.appendingPathComponent("utusi-\(protected)"), new = root.appendingPathComponent("hajiki-\(protected)")
     let source = try Store(directory: old)
     try source.addSnippet(name: "b", body: "2")
     try source.markSnippetUsed(id: source.addSnippet(name: "住所", body: "東京都"))
@@ -57,7 +57,7 @@ for protected in [false, true] {
     let history = try store.history()
     check("\(name): 履歴が同じ", try history == source.history() && history.count == 2)
     check("\(name): 履歴の中身を読める", try history.allSatisfy { try store.content(ofHistory: $0.id) == source.content(ofHistory: $0.id) })
-    try store.addSnippet(name: "hassha だけ", body: "x")
+    try store.addSnippet(name: "hajiki だけ", body: "x")
     check("\(name): 追加しても元は変わらない", try source.snippets().count == 2
         && Data(contentsOf: old.appendingPathComponent("utusi.sqlite3")) == before)
 }

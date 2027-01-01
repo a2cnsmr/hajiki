@@ -6,7 +6,7 @@ public struct MadoriImport {
     public enum ImportError: Error, Equatable {
         /// 新しい版の madori で作られた形式
         case newerFormat(Int)
-        /// hassha に間取りがある
+        /// hajiki に間取りがある
         case destinationHasLayouts
     }
 
@@ -27,7 +27,7 @@ public struct MadoriImport {
     private let destination: URL
     private let settings: UserDefaults?
 
-    /// - Parameter destination: hassha の間取りのファイル
+    /// - Parameter destination: hajiki の間取りのファイル
     public init(destination: URL) {
         self.init(source: URL.applicationSupportDirectory.appendingPathComponent("Madori/layouts.json"), destination: destination,
                   settings: UserDefaults(suiteName: "dev.madori.app"))
@@ -39,7 +39,7 @@ public struct MadoriImport {
         self.settings = settings
     }
 
-    /// madori に間取りがあり、hassha にまだない時だけ案内する。
+    /// madori に間取りがあり、hajiki にまだない時だけ案内する。
     /// madori のファイルを読めない時も案内し、取り込みに失敗した理由を伝える
     public var shouldOffer: Bool {
         guard FileManager.default.fileExists(atPath: source.path), !destinationHasLayouts else { return false }

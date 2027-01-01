@@ -1,7 +1,7 @@
 import Foundation
 
 /// コマンドの実行（SPEC 4.3）。
-/// 時間の制限は設けず、hassha が終了しても止めない。出力は捨てる
+/// 時間の制限は設けず、hajiki が終了しても止めない。出力は捨てる
 public struct CommandRunner: Sendable {
     public enum Failure: Error, Equatable, Sendable {
         /// シェルを起動できなかった

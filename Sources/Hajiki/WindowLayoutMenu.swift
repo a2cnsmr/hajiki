@@ -158,7 +158,7 @@ final class WindowLayoutMenu: NSObject {
         let alert = NSAlert()
         alert.messageText = "許可の記録をリセットしますか？"
         alert.informativeText = """
-            hassha のアクセシビリティの許可を消してから、システム設定を開きます。一覧で hassha をオンにし直してください。
+            hajiki のアクセシビリティの許可を消してから、システム設定を開きます。一覧で hajiki をオンにし直してください。
 
             許可し直すまでは、自動ペーストも使えません。
             """

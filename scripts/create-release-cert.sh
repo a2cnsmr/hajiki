@@ -1,6 +1,6 @@
 #!/bin/zsh
 # 配布版の署名に使う自己署名証明書を、一度だけ作る。
-# .signing/release/ に hassha-release.p12 と password ができる（git 管理外）。
+# .signing/release/ に hajiki-release.p12 と password ができる（git 管理外）。
 # 失うと同じ署名ができなくなり、利用者全員がアクセシビリティの許可をやり直すことになる。必ず別の場所にも保管する
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ distinguished_name = dn
 x509_extensions = ext
 prompt = no
 [dn]
-CN = hassha release
+CN = hajiki release
 [ext]
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
@@ -29,8 +29,8 @@ CNF
 /usr/bin/openssl req -x509 -newkey rsa:3072 -nodes -days 7300 -config "$TMP/cert.cnf" \
   -keyout "$TMP/key.pem" -out "$TMP/cert.pem" 2>/dev/null
 /usr/bin/openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
-  -out "$OUT/hassha-release.p12" -passout "file:$OUT/password"
+  -out "$OUT/hajiki-release.p12" -passout "file:$OUT/password"
 umask 022
 /usr/bin/openssl x509 -in "$TMP/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' > "$FINGERPRINT"
-echo "作成しました: $OUT/hassha-release.p12, $OUT/password"
+echo "作成しました: $OUT/hajiki-release.p12, $OUT/password"
 echo "指紋: $(<"$FINGERPRINT")"

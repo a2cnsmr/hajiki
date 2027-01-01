@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>hassha</string>
-  <key>CFBundleDisplayName</key><string>hassha</string>
-  <key>CFBundleIdentifier</key><string>local.hassha.app</string>
-  <key>CFBundleExecutable</key><string>Hassha</string>
+  <key>CFBundleName</key><string>hajiki</string>
+  <key>CFBundleDisplayName</key><string>hajiki</string>
+  <key>CFBundleIdentifier</key><string>local.hajiki.app</string>
+  <key>CFBundleExecutable</key><string>Hajiki</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.0.1</string> <!-- x-release-please-version -->
   <key>CFBundleVersion</key><string>1</string>
@@ -15,8 +15,8 @@
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
-      <key>CFBundleURLName</key><string>hassha</string>
-      <key>CFBundleURLSchemes</key><array><string>hassha</string></array>
+      <key>CFBundleURLName</key><string>hajiki</string>
+      <key>CFBundleURLSchemes</key><array><string>hajiki</string></array>
     </dict>
   </array>
   <key>LSUIElement</key><true/>

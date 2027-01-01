@@ -76,7 +76,7 @@ final class OverlapWarning {
         alert.messageText = "\(name) も起動しています"
         alert.informativeText = "\(problem)どちらか一方だけを使ってください。"
         alert.addButton(withTitle: "\(name) を終了")
-        alert.addButton(withTitle: "hassha の\(feature)をオフにする")
+        alert.addButton(withTitle: "hajiki の\(feature)をオフにする")
         alert.addButton(withTitle: "このまま使う")
         switch focus.run(alert) {
         case .alertFirstButtonReturn: return .quitOther

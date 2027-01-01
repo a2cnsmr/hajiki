@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HasshaCore
+@testable import HajikiCore
 
 private func run(_ commandLine: String, _ runner: CommandRunner = CommandRunner()) async -> CommandRunner.Failure? {
     await withCheckedContinuation { done in runner.run(entry("a", commandLine)) { done.resume(returning: $0) } }

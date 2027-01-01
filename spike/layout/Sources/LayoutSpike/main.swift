@@ -42,7 +42,7 @@ func time(_ what: String, _ body: () -> Void) -> Double {
 
 MainActor.assumeIsolated {
     app.setActivationPolicy(.accessory)
-    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-layout-\(UUID().uuidString)")
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hajiki-layout-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: temp) }
     let file = temp.appendingPathComponent("layouts.json")
 

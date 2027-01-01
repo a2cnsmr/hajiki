@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 
 /// utusi からの取り込みの案内と、同時に起動している時のお知らせ（SPEC 6.3）
 struct UtusiGuide {
@@ -9,7 +9,7 @@ struct UtusiGuide {
     let settings: Settings
     let focus: AppFocus
 
-    /// 記録を始める前に呼ぶ。false なら、何も始めずに hassha を終了する
+    /// 記録を始める前に呼ぶ。false なら、何も始めずに hajiki を終了する
     func offerImport() -> Bool {
         var problem: String?
         while importer.shouldOffer {
@@ -19,11 +19,11 @@ struct UtusiGuide {
             alert.informativeText = (problem.map { "⚠️ \($0)\n\n" } ?? "") + """
                 スニペット、クリップボード履歴、「記録しないアプリ」の設定を引き継ぎます。utusi のデータは変わりません。
 
-                取り込めるのは、hassha にスニペットと履歴がない今だけです。取り込まずに始めると、後から取り込めなくなります。
+                取り込めるのは、hajiki にスニペットと履歴がない今だけです。取り込まずに始めると、後から取り込めなくなります。
                 """ + (isRunning ? "\n\nutusi が起動中です。取り込むには、utusi を終了する必要があります。" : "")
             alert.addButton(withTitle: isRunning ? "utusi を終了して取り込む" : "取り込む")
             alert.addButton(withTitle: "取り込まずに始める")
-            alert.addButton(withTitle: "hassha を終了")
+            alert.addButton(withTitle: "hajiki を終了")
             switch focus.run(alert) {
             case .alertFirstButtonReturn:
                 guard Self.utusi.quit() else {

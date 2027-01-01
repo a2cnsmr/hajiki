@@ -27,10 +27,10 @@ feat!: 設定ファイルの形式を変える      ← 互換性のない変更
 - `swift test` と、次の画面の確認を通してください。見本のデータを使い、実際の保存先には触りません
 
   ```sh
-  swift build && .build/debug/Hassha --snapshot build/snapshot
+  swift build && .build/debug/Hajiki --snapshot build/snapshot
   ```
 
-- `./scripts/build-app.sh` で、配布版とは別のアプリ `build/hassha dev.app` を作ります。保存先、ショートカット（⌃⌥⇧Space）、URL（`hassha-dev://`）、アクセシビリティの許可は、配布版と別になります
+- `./scripts/build-app.sh` で、配布版とは別のアプリ `build/hajiki dev.app` を作ります。保存先、ショートカット（⌃⌥⇧Space）、URL（`hajiki-dev://`）、アクセシビリティの許可は、配布版と別になります
 - クリップボード、ウィンドウ配置、サイズ表示の共通部分は、それぞれ [utusi](https://github.com/a2cnsmr/utusi)、[madori](https://github.com/a2cnsmr/madori)、[sunpo](https://github.com/a2cnsmr/sunpo) にあります。修正はそちらに送ってください
 
 ## バージョンとリリース
@@ -39,7 +39,7 @@ feat!: 設定ファイルの形式を変える      ← 互換性のない変更
 - `Resources/Info.plist` のバージョンの行末にある `<!-- x-release-please-version -->` は release-please の目印です。消さないでください
 - main にマージされるたびに、[release-please](https://github.com/googleapis/release-please) が「次のリリース PR」を自動で作成・更新します。この PR に、バージョンの更新と `CHANGELOG.md` の追記が含まれます
 - メンテナーがリリース PR をマージすると、タグ `vX.Y.Z` と GitHub Release が作られます
-- 続けて、ワークフロー（`.github/workflows/release-zip.yml`）が承認待ちになります。メンテナーが Actions の画面で承認すると、タグからアプリをビルドし、`hassha-X.Y.Z.zip` をリリースに添付します。リリースノートにはインストール手順と zip の SHA-256 を追記します
+- 続けて、ワークフロー（`.github/workflows/release-zip.yml`）が承認待ちになります。メンテナーが Actions の画面で承認すると、タグからアプリをビルドし、`hajiki-X.Y.Z.zip` をリリースに添付します。リリースノートにはインストール手順と zip の SHA-256 を追記します
 - zip の添付に失敗した時や作り直す時は、Actions の「release-zip」をタグを指定して手動で実行します
 
 ## 配布版の署名

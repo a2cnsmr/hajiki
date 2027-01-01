@@ -1,11 +1,11 @@
 #if DEBUG
 import AppKit
-@testable import HasshaCore
+@testable import HajikiCore
 import MadoriCore
 import SwiftUI
 import UtusiCore
 
-/// 開発用: `Hassha --snapshot <フォルダ>` で、見本のデータを入れた各画面を PNG にし、キー操作の流れを確かめる。
+/// 開発用: `Hajiki --snapshot <フォルダ>` で、見本のデータを入れた各画面を PNG にし、キー操作の流れを確かめる。
 /// 実際の保存先には触らず、アプリとコマンドの起動もペーストもしない
 @MainActor
 enum DebugSnapshot {
@@ -21,7 +21,7 @@ enum DebugSnapshot {
     }()
 
     static func run(to directory: URL) throws {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hassha-snapshot-\(UUID().uuidString)")
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hajiki-snapshot-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temp) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = try LauncherStore(directory: temp)
@@ -448,10 +448,10 @@ enum DebugSnapshot {
         settings.showsSize = false
         answer = .turnOff
         turnOn()
-        check(askedCount == 2 && !display.isRunning && !settings.showsSize && sunpoRuns, "hassha の側をオフにできる")
+        check(askedCount == 2 && !display.isRunning && !settings.showsSize && sunpoRuns, "hajiki の側をオフにできる")
         answer = .quitOther
         turnOn()
-        check(askedCount == 3 && display.isRunning && !sunpoRuns, "sunpo を終了して、hassha の側を使える")
+        check(askedCount == 3 && display.isRunning && !sunpoRuns, "sunpo を終了して、hajiki の側を使える")
         settings.showsSize = false
 
         // コマンドの読み込み

@@ -3,9 +3,9 @@ import UtusiCore
 
 /// 今のバージョンと、GitHub の最新の正式版を比べる（SPEC 6.4）。メニューから選んだ時だけ呼ぶ。
 /// バージョンの比べ方と応答の読み方は、utusi のものを使う
-public enum HasshaUpdate {
+public enum HajikiUpdate {
     /// 公開リポジトリなのでログインは不要（1時間に60回まで）
-    static let url = URL(string: "https://api.github.com/repos/a2cnsmr/hassha/releases/latest")!
+    static let url = URL(string: "https://api.github.com/repos/a2cnsmr/hajiki/releases/latest")!
 
     public static func check(current: String?) async throws -> UpdateCheckResult {
         try await check(current: current) { request in
@@ -18,7 +18,7 @@ public enum HasshaUpdate {
         guard let current = current.flatMap(AppVersion.init) else { throw UpdateCheckError.unknownCurrentVersion }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("hassha/\(current)", forHTTPHeaderField: "User-Agent")
+        request.setValue("hajiki/\(current)", forHTTPHeaderField: "User-Agent")
         let (data, status) = try await fetch(request)
         // 正式版が1つもない
         if status == 404 { return .noRelease }

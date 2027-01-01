@@ -1,5 +1,5 @@
 import AppKit
-import HasshaCore
+import HajikiCore
 import MadoriEngine
 import ServiceManagement
 import SwiftUI
